@@ -49,5 +49,5 @@ export interface MechaDefinition {
   meleeWeapon: string;
   remoteWeapons?: RemoteWeaponConfig[];
   weaponModels?: (parent: Object3D, resources: GeometryResources) => WeaponModels;
-  createRig(): MechaRig;
+  createRig(compact?: boolean): MechaRig;
 }

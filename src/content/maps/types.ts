@@ -1,4 +1,4 @@
-import type { Group } from 'three';
+import type { Group, PerspectiveCamera } from 'three';
 export interface RectCollider {
   minX: number; maxX: number; minZ: number; maxZ: number; height: number;
   /** Bottom of a raised solid; omitted for the original ground-based buildings. */
@@ -17,12 +17,13 @@ export interface MapDefinition {
   previewSpawn?: SpawnPoint;
   enemySpawns: SpawnPoint[];
   waves: WaveDefinition[];
-  environment?: { far: number; exposure: number; ambient: number };
+  environment?: { far: number; exposure: number; ambient: number; dense?: boolean };
   createWorld(onProgress?: (message: string) => void): Promise<MapWorld>;
 }
 export interface MapWorld {
   root: Group;
   colliders: RectCollider[];
   update?(dt: number): void;
+  prepare?(camera: PerspectiveCamera, economical: boolean): void;
   dispose(): void;
 }

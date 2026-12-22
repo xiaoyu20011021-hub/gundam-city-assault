@@ -8,13 +8,16 @@ export class GameRenderer {
   readonly camera = new PerspectiveCamera(55, 1, 0.15, 1500);
   readonly sun = new DirectionalLight(0xe4edff, 3.2);
   readonly ambient = new HemisphereLight(0xb3c9e9, 0x666978, 1.65);
+  private dense = false;
   private control = new QualityControl('medium');
+  get economical(): boolean { return !this.control.preset.shadows; }
   get quality(): Quality { return this.control.mode; }
   needsRedraw = true;
   private resize = () => {
     this.needsRedraw = true;
     const width = window.innerWidth, height = window.innerHeight;
     this.camera.aspect = width / height; this.camera.updateProjectionMatrix();
+    this.applyQuality();
     this.renderer.setSize(width, height);
   };
   constructor(canvas: HTMLCanvasElement) {
@@ -34,7 +37,7 @@ export class GameRenderer {
     window.addEventListener('resize', this.resize);
   }
   setQuality(quality: Quality): void {
-    this.control = new QualityControl(quality);
+    this.control = new QualityControl(quality, this.dense);
     this.applyQuality();
   }
   resetSamples(): void { this.control.resetWindow(); }
@@ -43,7 +46,9 @@ export class GameRenderer {
   }
   private applyQuality(): void {
     const { pixelLimit, shadows } = this.control.preset;
-    const pixelRatio = Math.min(window.devicePixelRatio, pixelLimit);
+    const viewport = Math.max(1, window.innerWidth * window.innerHeight);
+    const budget = this.dense ? Math.min(1, Math.sqrt(1920 * 1080 / viewport)) : 1;
+    const pixelRatio = Math.min(window.devicePixelRatio, pixelLimit * budget);
     if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
     this.renderer.shadowMap.enabled = this.sun.castShadow = shadows > 0;
     const shadow = this.sun.shadow;
@@ -56,6 +61,11 @@ export class GameRenderer {
     this.needsRedraw = true;
   }
   setEnvironment(environment?: MapDefinition['environment']): void {
+    const dense = environment?.dense ?? false;
+    if (this.dense !== dense) {
+      this.dense = dense;
+      this.setQuality(this.quality);
+    }
     this.camera.far = environment?.far ?? 1500; this.camera.updateProjectionMatrix();
     this.renderer.toneMappingExposure = environment?.exposure ?? 1.05;
     this.ambient.intensity = environment?.ambient ?? 1.65;

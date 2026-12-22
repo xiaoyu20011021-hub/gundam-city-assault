@@ -7,6 +7,7 @@ import { createFacilities } from './facilities';
 import { createEnvironment } from './environment';
 import { createTraffic } from './traffic';
 import { createHangarUnits } from './hangar';
+import { staticVisibility } from './visibility';
 import { createMapDisposer } from './resources';
 
 function addBoundary(root: Group): void {
@@ -33,12 +34,22 @@ export async function createSeleneWorld(onProgress?: (message: string) => void):
   try {
     onProgress?.('构建冯·布朗城区、宇宙港与质量投射器…');
     environment = createEnvironment(city, materials);
-    city.add(createArchitecture(materials)); city.add(createFacilities(materials)); city.add(createHangarUnits());
+    const buildings = createArchitecture(materials), facilities = createFacilities(materials), hangar = createHangarUnits();
+    city.add(buildings, facilities, hangar);
     const traffic = createTraffic(materials); city.add(traffic.root);
     traffic.root.traverse(object => { object.castShadow = false; }); traffic.update(0);
     addBoundary(root); root.updateMatrixWorld(true);
     onProgress?.('SELENE 中央城区准备完成');
+    const select = staticVisibility([buildings, facilities]);
     return { root, colliders: SELENE_COLLIDERS.map(c => ({ ...c })), dispose,
+      prepare(camera, economical) {
+        if (stopped) return;
+        select(camera, economical);
+        // Pebbles beyond the crater rim are subpixel from inside the city.
+        environment!.rocks.visible = !economical;
+        // The four display suits are well outside the combat district.
+        hangar.visible = !economical || camera.position.z > 125;
+      },
       update(dt) {
         if (stopped) return;
         elapsed += Math.max(0, Math.min(.1, dt)); traffic.update(elapsed);

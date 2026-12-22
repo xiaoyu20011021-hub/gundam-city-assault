@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest';
-import { HemisphereLight, PerspectiveCamera } from 'three';
+import { expect, it, vi } from 'vitest';
+import { DirectionalLight, HemisphereLight, PerspectiveCamera } from 'three';
 import { GameUI } from '../src/ui/ui';
+import { QualityControl } from '../src/core/quality';
 import { GameRenderer } from '../src/core/renderer';
 import { cityDefinition } from '../src/content/maps/city';
 import { seleneDefinition } from '../src/content/maps/selene';
@@ -23,12 +24,19 @@ it('shows both maps and retains pilot, mission and difficulty while changing map
 });
 
 it('restores original render settings after returning from SELENE', () => {
+  const sun = new DirectionalLight();
   const graphics = Object.assign(Object.create(GameRenderer.prototype), {
-    camera: new PerspectiveCamera(55, 1, .15, 1500), ambient: new HemisphereLight(0xffffff, 0xffffff, 1.65),
-    renderer: { toneMappingExposure: 1.05 },
+    camera: new PerspectiveCamera(55, 1, .15, 1500), ambient: new HemisphereLight(0xffffff, 0xffffff, 1.65), sun,
+    renderer: { toneMappingExposure: 1.05, shadowMap: {}, getPixelRatio: () => 1, setPixelRatio: vi.fn() },
+    control: new QualityControl('medium'), dense: false,
   });
-  graphics.setEnvironment(seleneDefinition.environment);
-  expect(graphics.camera.far).toBe(8000); expect(graphics.renderer.toneMappingExposure).toBe(1);
-  graphics.setEnvironment(cityDefinition.environment);
-  expect(graphics.camera.far).toBe(1500); expect(graphics.renderer.toneMappingExposure).toBe(1.05);
+  vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 });
+  try {
+    graphics.setEnvironment(seleneDefinition.environment);
+    expect(graphics.camera.far).toBe(8000); expect(graphics.renderer.toneMappingExposure).toBe(1);
+    expect(sun.shadow.mapSize.x).toBe(1024);
+    graphics.setEnvironment(cityDefinition.environment);
+    expect(graphics.camera.far).toBe(1500); expect(graphics.renderer.toneMappingExposure).toBe(1.05);
+    expect(sun.shadow.mapSize.x).toBe(2048);
+  } finally { vi.unstubAllGlobals(); sun.dispose(); }
 });

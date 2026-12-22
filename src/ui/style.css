@@ -1498,6 +1498,11 @@ kbd {
   #toast { letter-spacing: 0; font-size: 10px; }
 }
 .sortie-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 10px; margin-bottom: 16px; }
+/* Keep the cockpit crisp without blurring a moving WebGL canvas six times. */
+#ui[data-map="selene"] :is(.mission-strip, .battle-top, .pilot-status, .weapon-status, .quick-controls, .radar-wrap) {
+  backdrop-filter: none;
+  background-color: #122936d9;
+}
 #ui[data-map="selene"] .gallery-header { color: var(--paper); text-shadow: 0 2px 12px #081c29; }
 #ui[data-map="selene"] .gallery-header p, #ui[data-map="selene"] .gallery-header .micro-label { color: #c4dcdb; }
 .sortie-settings .pilot-select { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin: 0; min-width: 0; }

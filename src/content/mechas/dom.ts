@@ -5,8 +5,8 @@ import { GeometryResources, group, mergeArmor, part, rod } from './geometry';
 import type { MechaDefinition, MechaRig } from './types';
 
 /** SD MS-09: oversized cross visor, bell skirt, bulbous hover legs and Giant Bazooka. */
-export function createDomRig(): MechaRig {
-  const r = new GeometryResources();
+export function createDomRig(compact = false): MechaRig {
+  const r = new GeometryResources(compact);
   const purple = r.material(0x7560a8), light = r.material(0x9380c6), deep = r.material(0x4e4177);
   const black = r.material(0x242532), dark = r.material(0x101520), steel = r.material(0x686b7e);
   const red = r.material(0xb84e64), pink = r.material(0xffa7de, 0xff278b, 2.4);

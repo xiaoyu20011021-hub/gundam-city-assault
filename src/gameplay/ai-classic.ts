@@ -1,7 +1,7 @@
 import type { Actor } from './actor';
 import type { MapDefinition, RectCollider } from '../content/maps/types';
 import { firstSegmentHit } from './combat';
-import { findPath } from './navigation';
+import { findPath, flightClearance } from './navigation';
 import { stepPlayerMovement } from './movement';
 import { WEAPON_DEFINITIONS } from '../content/weapons';
 
@@ -45,17 +45,8 @@ export function stepEnemy(enemy: Actor, player: Actor, dt: number, time: number,
   } else if (!close) { mx = dx; mz = dz; }
   let lift = 0;
   if (enemy.flying && !enemy.aiRecovering) {
-    let altitude = Math.max(6, Math.min(92, player.position.y + enemy.aiStrafe * (elite ? 2 : 4)));
-    // Look ahead with the complete body footprint before crossing a facade.
-    const directionLength = Math.max(0.01, Math.hypot(mx, mz)), margin = enemy.definition.radius + 0.4;
-    for (const wall of walls) {
-      const expanded = { ...wall, minY: 0, minX: wall.minX - margin, maxX: wall.maxX + margin, minZ: wall.minZ - margin, maxZ: wall.maxZ + margin };
-      // Project onto the footprint: clearance must persist after rising above the
-      // roof, until the entire body has crossed it (not only until a ray clears).
-      const hit = firstSegmentHit({ x: enemy.position.x, y: 0.1, z: enemy.position.z },
-        { x: enemy.position.x + mx / directionLength * 7, y: 0.1, z: enemy.position.z + mz / directionLength * 7 }, [expanded], []);
-      if (hit) altitude = Math.max(altitude, wall.height + 2);
-    }
+    const targetHeight = Math.max(6, Math.min(92, player.position.y + enemy.aiStrafe * (elite ? 2 : 4)));
+    const altitude = Math.max(targetHeight, flightClearance(enemy.position, mx, mz, enemy.definition.radius, walls));
     lift = Math.max(-1, Math.min(1, (altitude - enemy.position.y) * 2 / enemy.definition.flightSpeed));
     if (Math.abs(altitude - enemy.position.y) < 0.2) lift = 0;
   }

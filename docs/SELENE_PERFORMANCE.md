@@ -33,3 +33,20 @@ Portable evidence is saved under `docs/validation/selene-performance/`: navigati
 ## Remaining limits
 
 Real gameplay FPS depends on hardware, GPU acceleration, resolution and current system load. The checks above establish geometry/query reductions and movement safety, not a universal FPS guarantee. Far scenery simplification may slightly change mountain silhouettes. Spatial batching may cost more on a draw-call-bound GPU/CPU combination.
+
+## Follow-up for the south launch plaza
+
+This pass replaces the older 600-unit architecture and facility cells with per-camera selection inside shared geometry and material batches. The crater uses 144 angular sectors and 29 radial intervals. Selection and culling run independently of collisions and damage. A hidden enemy still simulates and fires. On shadowless settings its rig can be skipped when a single solid blocks the full animated envelope. Automatic quality now adapts during SELENE selection and gameplay, and manual preferences are preserved.
+
+A local comparison used the Chinese production builds before and after the plaza change. Both runs used Chromium with software WebGL, a 1280 × 720 viewport, the low preset, the default pilot, and no movement or firing during the opening wave. After warmup, 25 animation timestamps covered 24 intervals at approximately 0.72–3.12 seconds of simulated play.
+
+| Measurement | Previous | South plaza |
+| --- | ---: | ---: |
+| 3D pixel ratio | 1 | 0.8 |
+| Menu draw calls | 627 | 173 |
+| Menu triangles | 511,690 | 108,814 |
+| Median combat draw calls | 452 | 265 |
+| Median combat triangles | 429,746 | 148,404 |
+| Mean frame interval, ms | 2,720.0 | 814.5 |
+
+The new low preset draws 36% fewer pixels. This comparison combines that change with the new layout, visibility rules and rig detail. Both software-rendered runs were too slow for comfortable play. The measurements cannot predict hardware-accelerated FPS. Separate scripted runs on the new layout completed the duel and all three waves with the two tested campaign pilots. See the regression scenarios in `tests/selene-battlefield.test.ts`.

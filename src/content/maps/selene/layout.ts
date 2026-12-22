@@ -1,6 +1,18 @@
 import { Vector3 } from 'three';
 export const SELENE_SCALE = 1 / 3;
 
+// Geometry is authored at three times combat scale. Keep the painted pads,
+// reserved building lots and deployment points in the same coordinate system.
+export const SOUTH_PAD = { x: 0, z: 180 };
+export const EAST_APRON = { x: 173, z: -34 };
+export const WEST_YARD = { x: -241, z: 0 };
+
+function reservedLot(x: number, z: number): boolean {
+  return (Math.abs(x - SOUTH_PAD.x) < 69 && Math.abs(z - SOUTH_PAD.z) < 104)
+    || (x === EAST_APRON.x && z === EAST_APRON.z)
+    || (x === WEST_YARD.x && Math.abs(z - WEST_YARD.z) < 69);
+}
+
 export function random(seed = 87) {
   let value = seed >>> 0;
   return () => {
@@ -18,10 +30,17 @@ export function generateBlocks(seed: number): CityBlock[] {
     if (radius > 570 || Math.abs(x) < 27 || Math.abs(z) < 27) continue;
     if (Math.hypot(x + 90, z + 95) < 95 || Math.hypot(x - 130, z - 85) < 80) continue;
     const width = 28 + rng() * 23, depth = 26 + rng() * 24;
-    // Central battle streets need clearance for SD bodies and the navigation grid.
+    // Consume the full lot seed before reserving a plaza. Other blocks stay put.
+    const height = 30 + Math.pow(1 - radius / 690, 1.25) * (55 + rng() * 170);
+    const style = Math.floor(rng() * 4);
+    if (reservedLot(x, z)) continue;
     const combat = Math.abs(x) < 480 && Math.abs(z) < 480;
-    blocks.push({ x, z, width: combat ? Math.min(width, 34) : width, depth: combat ? Math.min(depth, 34) : depth,
-      height: 30 + Math.pow(1 - radius / 690, 1.25) * (55 + rng() * 170), style: Math.floor(rng() * 4) });
+    // Pairs of low octagonal stations mark the north and south boulevard exits.
+    const station = Math.abs(x) < 69 && Math.abs(Math.abs(z) - 310) < 2;
+    const boulevard = Math.abs(x) < 69 || Math.abs(z) < 69;
+    const limit = boulevard ? 29 : 34;
+    blocks.push({ x, z, width: combat ? Math.min(width, limit) : width, depth: combat ? Math.min(depth, limit) : depth,
+      height: station ? 52 : height, style: station ? 2 : style });
   }
   return blocks;
 }

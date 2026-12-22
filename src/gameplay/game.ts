@@ -13,6 +13,7 @@ import { WEAPON_DEFINITIONS } from '../content/weapons';
 import { GameUI, type Screen, type EnemyMarker, type SortieMode, type BattleMode } from '../ui/ui';
 import { ThreatDisplay, type Threat } from '../ui/threats';
 import { Actor } from './actor';
+import { rigOccluded } from './occlusion';
 import { Mission } from './mission';
 import { ThirdPersonCamera } from './camera';
 import { FirstPersonWeapon, safeFirstPersonOrigin } from './first-person';
@@ -221,7 +222,7 @@ export class Game {
     this.exhibit.forEach((actor, index) => {
       const gallery = this.mode === 'gallery';
       const hero = actor.definition.id === this.selectedPlayer;
-      actor.rig.root.visible = gallery ? actor.definition.id === this.selectedPreview : hero || actor.definition.id !== 'dom';
+      actor.rig.root.visible = gallery ? actor.definition.id === this.selectedPreview : hero || (!this.map.environment?.dense && actor.definition.id !== 'dom');
       const backdropX = actor.definition.id === 'zaku' ? 8 : actor.definition.id === 'char-zaku' ? -13 : actor.definition.id === 'nu-gundam' ? -21 : -6;
       actor.position.set(spawn.x + (gallery ? 0 : hero ? 0 : backdropX),
         0, spawn.z + (gallery || hero || this.map.previewSpawn ? 0 : -8));
@@ -293,7 +294,8 @@ export class Game {
       : available.length >= wave.enemies.length ? available : [...this.map.enemySpawns].sort((a, b) => distanceFromPlayer(b) - distanceFromPlayer(a));
     wave.enemies.forEach((id, index) => {
       const spawn = spawns[(index + this.mission.waveIndex * 2) % spawns.length];
-      const actor = new Actor('enemy-' + this.mission.waveIndex + '-' + index, getMechaDefinition(id), 'enemy');
+      const actor = new Actor('enemy-' + this.mission.waveIndex + '-' + index, getMechaDefinition(id), 'enemy',
+        this.map.environment?.dense && this.graphics.economical);
       actor.position.set(spawn.x, 0, spawn.z); actor.aiStrafe = index % 2 === 0 ? 1 : -1;
       actor.aiFireTimer = 1.6 + index * 0.18; actor.aiTimer = index * 0.12;
       actor.aiFlightDelay = 1 + index * 0.7;
@@ -550,8 +552,10 @@ export class Game {
     if (!document.hidden && (this.mode === 'menu' || this.mode === 'gallery' || this.mode === 'playing')) this.world?.update?.(dt);
     this.frames++; this.fpsTime += elapsed;
     if (this.fpsTime >= 0.8) { this.fps = Math.round(this.frames / this.fpsTime); this.frames = 0; this.fpsTime = 0; }
-    if (this.mode === 'playing') {
+    if (!document.hidden && (this.mode === 'playing' || (this.map.environment?.dense && (this.mode === 'menu' || this.mode === 'gallery')))) {
       this.graphics.sampleFrame(elapsed);
+    }
+    if (this.mode === 'playing') {
       this.camera.yaw -= this.input.mouseX * 0.0021; this.camera.pitch = Math.max(-1.25, Math.min(1.25, this.camera.pitch + this.input.mouseY * 0.0017));
       this.input.mouseX = this.input.mouseY = 0;
       this.accumulator += dt;
@@ -568,6 +572,13 @@ export class Game {
     this.frameHandle = requestAnimationFrame(this.frame);
   };
   private render(): void {
+    this.world?.prepare?.(this.graphics.camera, this.graphics.economical);
+    if (this.world && this.map.environment?.dense) {
+      for (const enemy of this.enemies) {
+        enemy.rig.root.visible = !enemy.dead && (!this.graphics.economical || !rigOccluded(
+          this.graphics.camera.position, enemy.position, enemy.definition.height, this.world.colliders));
+      }
+    }
     const firstPerson = this.camera.viewMode === 'first-person';
     const overlay = firstPerson && (this.mode === 'playing' || this.mode === 'paused') ? this.firstPersonWeapon : undefined;
     const body = firstPerson ? this.player?.rig.root : undefined;
@@ -609,6 +620,6 @@ function bestScoreKey(aiMode: AIMode, battleMode: BattleMode = 'campaign'): stri
 function readPreferences(): { quality: Quality; muted: boolean; wideCamera: boolean; shake: boolean } {
   try {
     const value = JSON.parse(readStorage('sd-city-settings') ?? '{}');
-    return { quality: parseQuality(value.quality), muted: value.muted === true, wideCamera: value.wideCamera !== false, shake: value.shake === true };
-  } catch { return { quality: 'medium', muted: false, wideCamera: true, shake: false }; }
+    return { quality: parseQuality(value.quality ?? 'auto'), muted: value.muted === true, wideCamera: value.wideCamera !== false, shake: value.shake === true };
+  } catch { return { quality: 'auto', muted: false, wideCamera: true, shake: false }; }
 }

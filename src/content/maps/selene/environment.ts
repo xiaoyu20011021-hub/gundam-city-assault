@@ -33,12 +33,18 @@ function earthTexture() {
 
 export function createEnvironment(scene: T.Group, mat: Materials) {
   let disposed = false;
-  const geometry = new T.PlaneGeometry(15000, 15000, 160, 160); geometry.rotateX(-Math.PI / 2);
+  // The basin is flat and the horizon is circular. Concentrate terrain
+  // samples on the visible crater rim instead of tessellating a giant square.
+  const radii = [0, 850, 970, 1010, 1050, 1090, 1130, 1170, 1210, 1250, 1290, 1330, 1370, 1410, 1450,
+    1510, 1620, 1780, 1960, 2160, 2380, 2620, 2880, 3160, 3470, 3820, 4200, 4700, 5350, 6200];
+  const segments = 144;
+  const geometry = new T.PlaneGeometry(1, 1, segments, radii.length - 1);
   const pos = geometry.attributes.position, colors = new Float32Array(pos.count * 3), rng = random(48);
   for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i), z = pos.getZ(i);
-    const radius = Math.hypot(x, z);
-    if (radius > 6200) { x *= 6200 / radius; z *= 6200 / radius; pos.setX(i, x); pos.setZ(i, z); }
+    const radius = radii[Math.floor(i / (segments + 1))], angle = (i % (segments + 1)) * 2 * Math.PI / segments;
+    const x = Math.sin(angle) * radius, z = Math.cos(angle) * radius;
+    pos.setXYZ(i, x, 0, z);
+    geometry.attributes.uv.setXY(i, x / 15000 + .5, .5 - z / 15000);
     pos.setY(i, terrainHeight(x, z));
     const n = .71 + rng() * .19 + Math.sin(x * .007 + z * .012) * .035;
     colors.set([n, n, n * .99], i * 3);
@@ -90,5 +96,5 @@ export function createEnvironment(scene: T.Group, mat: Materials) {
     batch.box(mat.dark, x, h + 9, z, 2, 18, 2); batch.box(mat.silver, x, h + 16, z, 16, 1, 2);
   }
   scene.add(batch.finish());
-  return { earth, stars, dispose: () => { disposed = true; } };
+  return { earth, stars, rocks, dispose: () => { disposed = true; } };
 }

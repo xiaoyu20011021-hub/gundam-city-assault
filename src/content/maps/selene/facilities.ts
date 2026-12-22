@@ -69,7 +69,7 @@ function maintenanceArm(b: Batch, m: Materials, x: number, z: number, mirror: nu
 }
 
 export function createFacilities(m: Materials) {
-  const root = new T.Group(), b = new Batch(600), rng = random(197);
+  const root = new T.Group(), b = new Batch(), rng = random(197);
   root.name = 'Spaceport / industrial yards / hangar / mass driver';
   // Spaceport: a deep recessed berth flanked by loading platforms and crane gantries.
   b.frame(800, 0, 105, -.2, () => {

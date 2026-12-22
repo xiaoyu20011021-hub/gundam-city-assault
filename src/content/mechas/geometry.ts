@@ -10,6 +10,9 @@ export type Vec3 = readonly [number, number, number];
 
 /** Resources are shared by pieces within one rig, never invalidated by another rig. */
 export class GeometryResources {
+  // Battle-only detail reduces tessellation without changing part dimensions,
+  // joints, weapon sockets or the collision body.
+  constructor(private readonly compact = false) {}
   private geometries = new Map<string, BufferGeometry>();
   private materials = new Map<string, MeshStandardMaterial>();
   private disposed = false;
@@ -43,19 +46,19 @@ export class GeometryResources {
 
   box(width: number, height: number, depth: number, radius = 0.06): BufferGeometry {
     const bevel = Math.min(radius, width / 4, height / 4, depth / 4);
-    return this.geometry(`box/${width}/${height}/${depth}/${bevel}`, () => new RoundedBoxGeometry(width, height, depth, 2, bevel));
+    return this.geometry(`box/${width}/${height}/${depth}/${bevel}`, () => new RoundedBoxGeometry(width, height, depth, this.compact ? 1 : 2, bevel));
   }
 
   cylinder(top: number, bottom: number, height: number, sides = 12): BufferGeometry {
-    return this.geometry(`cylinder/${top}/${bottom}/${height}/${sides}`, () => new CylinderGeometry(top, bottom, height, sides));
+    return this.geometry(`cylinder/${top}/${bottom}/${height}/${sides}`, () => new CylinderGeometry(top, bottom, height, this.compact ? Math.min(sides, 8) : sides));
   }
 
   sphere(radius: number): BufferGeometry {
-    return this.geometry(`sphere/${radius}`, () => new SphereGeometry(radius, 16, 12));
+    return this.geometry(`sphere/${radius}`, () => new SphereGeometry(radius, this.compact ? 10 : 16, this.compact ? 7 : 12));
   }
 
   torus(radius: number, tube: number): BufferGeometry {
-    return this.geometry(`torus/${radius}/${tube}`, () => new TorusGeometry(radius, tube, 6, 20));
+    return this.geometry(`torus/${radius}/${tube}`, () => new TorusGeometry(radius, tube, this.compact ? 4 : 6, this.compact ? 12 : 20));
   }
 
   plate(points: readonly (readonly [number, number])[], depth: number, bevel = 0.035): BufferGeometry {
@@ -73,7 +76,7 @@ export class GeometryResources {
 
   tube(points: Vec3[], radius: number): BufferGeometry {
     const key = `tube/${points.flat().join(',')}/${radius}`;
-    return this.geometry(key, () => new TubeGeometry(new CatmullRomCurve3(points.map((point) => new Vector3(...point))), 16, radius, 6, false));
+    return this.geometry(key, () => new TubeGeometry(new CatmullRomCurve3(points.map((point) => new Vector3(...point))), this.compact ? 10 : 16, radius, this.compact ? 4 : 6, false));
   }
 
   /** Eight-sided armor rings, from bottom to top: y, half width, half depth, z offset. */

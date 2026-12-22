@@ -47,9 +47,9 @@ export class Actor {
   private previousVerticalSpeed = 0;
   private previousSpeed = 0;
   private pendingWeapon?: WeaponSlot;
-  constructor(readonly id: string, readonly definition: MechaDefinition, readonly team: 'player' | 'enemy') {
+  constructor(readonly id: string, readonly definition: MechaDefinition, readonly team: 'player' | 'enemy', compact = false) {
     this.health = definition.maxHealth;
-    this.rig = definition.createRig(); this.rig.root.name = id;
+    this.rig = definition.createRig(compact); this.rig.root.name = id;
     const rangedWeapon = WEAPON_DEFINITIONS[definition.rangedWeapon];
     this.rifle = new WeaponState(rangedWeapon);
     this.aiAmmo = rangedWeapon.magazine ?? 12;

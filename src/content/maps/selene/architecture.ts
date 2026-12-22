@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { Batch, label, ring, terrace } from './batch';
+import { addLaunchPlaza } from './launch';
+import { addDistricts } from './districts';
 import { generateBlocks, random } from './layout';
 import type { Materials } from './materials';
 
@@ -121,7 +123,7 @@ function dome(parent: T.Group, b: Batch, m: Materials, x: number, z: number, rad
 }
 
 export function createArchitecture(m: Materials) {
-  const root = new T.Group(), b = new Batch(600), rng = random(87);
+  const root = new T.Group(), b = new Batch(), rng = random(87);
   root.name = 'Planned city / civic and residential structures';
   const basin = new T.Mesh(new T.CircleGeometry(1020, 160), m.concrete); basin.rotation.x = -Math.PI / 2; basin.position.y = -.03; basin.receiveShadow = true; root.add(basin);
   for (const r of [598, 668, 970]) {
@@ -172,6 +174,8 @@ export function createArchitecture(m: Materials) {
     }
   }
   for (const block of generateBlocks(87)) tower(b, m, block.x, block.z, block.width, block.depth, block.height, block.style);
+  addLaunchPlaza(root, b, m);
+  addDistricts(root, b, m);
 
   // Anaheim's landmark: a four-buttress, tapering superstructure with a suspended command crown.
   b.frame(-90, 0, -95, 0, () => {

@@ -1,10 +1,12 @@
 import type { RectCollider, SpawnPoint, MapDefinition } from '../content/maps/types';
 import { firstSegmentHit } from './combat';
-import { overlapsFootprint } from './collider-shape';
+import { overlapsFootprint, segmentCollider } from './collider-shape';
+import { colliderIndex } from './collider-index';
 
 type Bounds = MapDefinition['bounds'];
 export function pointBlocked(p: SpawnPoint, walls: RectCollider[], radius: number): boolean {
-  return walls.some(w => (w.minY ?? 0) < 7.5 && w.height > 0 && overlapsFootprint(p, radius, w));
+  const nearby = walls.length < 32 ? walls : colliderIndex(walls).query(p.x - radius, p.x + radius, p.z - radius, p.z + radius);
+  return nearby.some(w => (w.minY ?? 0) < 7.5 && w.height > 0 && overlapsFootprint(p, radius, w));
 }
 
 export function moveWithCollisions(position: SpawnPoint, delta: SpawnPoint, radius: number, walls: RectCollider[], bounds: Bounds): SpawnPoint {
@@ -21,27 +23,68 @@ export function moveWithCollisions(position: SpawnPoint, delta: SpawnPoint, radi
   return p;
 }
 
-export function findPath(start: SpawnPoint, goal: SpawnPoint, walls: RectCollider[], bounds: Bounds, radius = 1.8, cellSize = 5): SpawnPoint[] {
-  walls = walls.filter(w => (w.minY ?? 0) < 7.5 && w.height > 0);
+// Ground routes and flying enemies both need a swept footprint. Project the
+// base of a raised wall downwards only for this clearance calculation.
+function footprintAlong(a: SpawnPoint, b: SpawnPoint, walls: RectCollider[], margin: number): RectCollider[] {
+  const start = { x: a.x, y: 0.1, z: a.z }, end = { x: b.x, y: 0.1, z: b.z };
+  const nearby = colliderIndex(walls).query(Math.min(a.x, b.x) - margin, Math.max(a.x, b.x) + margin,
+    Math.min(a.z, b.z) - margin, Math.max(a.z, b.z) + margin);
+  return nearby.filter(w => segmentCollider(start, end, {
+    ...w, minY: 0, minX: w.minX - margin, maxX: w.maxX + margin, minZ: w.minZ - margin, maxZ: w.maxZ + margin,
+  }) !== null);
+}
+
+export function flightClearance(position: SpawnPoint, mx: number, mz: number, radius: number, walls: RectCollider[]): number {
+  const lookAhead = 7 / Math.max(0.01, Math.hypot(mx, mz));
+  const end = { x: position.x + mx * lookAhead, z: position.z + mz * lookAhead };
+  let altitude = 0;
+  for (const wall of footprintAlong(position, end, walls, radius + 0.4)) altitude = Math.max(altitude, wall.height + 2);
+  return altitude;
+}
+
+export function findPath(start: SpawnPoint, goal: SpawnPoint & { y?: number }, walls: RectCollider[], bounds: Bounds, radius = 1.8, cellSize = 5): SpawnPoint[] {
   const cols = Math.ceil((bounds.maxX - bounds.minX) / cellSize), rows = Math.ceil((bounds.maxZ - bounds.minZ) / cellSize);
   const toCell = (p: SpawnPoint) => ({ x: Math.max(0, Math.min(cols - 1, Math.round((p.x - bounds.minX) / cellSize))), z: Math.max(0, Math.min(rows - 1, Math.round((p.z - bounds.minZ) / cellSize))) });
   const fromCell = (x: number, z: number): SpawnPoint => ({ x: bounds.minX + x * cellSize, z: bounds.minZ + z * cellSize });
   const key = (x: number, z: number) => z * cols + x;
-  const connectorWalls = walls.map(w => ({ ...w, minY: 0, minX: w.minX - radius, maxX: w.maxX + radius, minZ: w.minZ - radius, maxZ: w.maxZ + radius }));
-  const connectorClear = (a: SpawnPoint, b: SpawnPoint) => !firstSegmentHit({ x: a.x, y: 0.5, z: a.z }, { x: b.x, y: 0.5, z: b.z }, connectorWalls, []);
-  const nearestCell = (point: SpawnPoint): { x: number; z: number } | null => {
+  const connectorClear = (a: SpawnPoint, b: SpawnPoint) =>
+    !footprintAlong(a, b, walls, radius).some(w => (w.minY ?? 0) < 7.5);
+  const nearestCell = (point: SpawnPoint, reachable = connectorClear): { x: number; z: number } | null => {
     const rounded = toCell(point);
-    if (!pointBlocked(fromCell(rounded.x, rounded.z), walls, radius + cellSize * 0.25) && connectorClear(point, fromCell(rounded.x, rounded.z))) return rounded;
+    if (!pointBlocked(fromCell(rounded.x, rounded.z), walls, radius + cellSize * 0.25) && reachable(point, fromCell(rounded.x, rounded.z))) return rounded;
     let closest: { x: number; z: number } | null = null, distance = Infinity;
-    for (let z = 0; z < rows; z++) for (let x = 0; x < cols; x++) {
-      const candidate = fromCell(x, z), squared = (candidate.x - point.x) ** 2 + (candidate.z - point.z) ** 2;
-      if (squared >= distance || pointBlocked(candidate, walls, radius + cellSize * 0.25) || !connectorClear(point, candidate)) continue;
-      closest = { x, z }; distance = squared;
+    // Search outward from the rounded cell. Most blocked corners resolve on
+    // the first ring, without scanning the entire city for each new route.
+    for (let ring = 1; ring < Math.max(cols, rows); ring++) {
+      for (let z = Math.max(0, rounded.z - ring); z <= Math.min(rows - 1, rounded.z + ring); z++) {
+        for (let x = Math.max(0, rounded.x - ring); x <= Math.min(cols - 1, rounded.x + ring); x++) {
+          if (Math.max(Math.abs(x - rounded.x), Math.abs(z - rounded.z)) !== ring) continue;
+          const candidate = fromCell(x, z), squared = (candidate.x - point.x) ** 2 + (candidate.z - point.z) ** 2;
+          if (squared >= distance || pointBlocked(candidate, walls, radius + cellSize * 0.25) || !reachable(point, candidate)) continue;
+          closest = { x, z }; distance = squared;
+        }
+      }
+      if (distance <= ((ring + 0.5) * cellSize) ** 2) break;
     }
     return closest;
   };
-  const s = nearestCell(start), g = nearestCell(goal);
-  if (!s || !g) return [];
+  // A connector starting inside an expanded obstacle is blocked at t=0 in
+  // every direction. This can happen when a flying actor lands on a roof.
+  if (!connectorClear(start, start)) return [];
+  const s = nearestCell(start);
+  if (!s) return [];
+  // A light suit can hug a corner too closely for a Dom. In that case stop
+  // at a clear firing position rather than requiring both bodies to fit there.
+  const standOff = pointBlocked(goal, walls, radius);
+  const aim = { x: goal.x, y: 3.6, z: goal.z };
+  // No ground-level shot can reach a point inside a tower. For an airborne
+  // target, approach the nearest street instead of testing every cell for LOS.
+  const inside = standOff && firstSegmentHit(aim, aim, walls, []) !== null;
+  if (inside && (goal.y ?? 0) <= 0) return [];
+  const g = nearestCell(goal, standOff ? (_, b) => inside || !firstSegmentHit(
+    aim, { x: b.x, y: 3.6, z: b.z }, walls, [],
+  ) : connectorClear);
+  if (!g) return [];
   const startKey = key(s.x, s.z), goalKey = key(g.x, g.z);
   const open: number[] = [startKey], costs = new Map<number, number>([[startKey, 0]]), parent = new Map<number, number>();
   const closed = new Set<number>();
@@ -75,6 +118,6 @@ export function findPath(start: SpawnPoint, goal: SpawnPoint, walls: RectCollide
   const startCenter = fromCell(s.x, s.z);
   if (Math.hypot(startCenter.x - start.x, startCenter.z - start.z) > 0.2) route.unshift(startCenter);
   // Only finish at the requested position if the last connector has clearance.
-  if (!pointBlocked(goal, walls, radius) && connectorClear(fromCell(g.x, g.z), goal)) route.push({ ...goal });
+  if (!standOff && connectorClear(fromCell(g.x, g.z), goal)) route.push({ ...goal });
   return route;
 }
