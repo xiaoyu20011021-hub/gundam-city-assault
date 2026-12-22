@@ -1,5 +1,6 @@
 import './style.css';
 import './menu.css';
+import type { ZetaLoadout } from '../content/mechas/zeta-export';
 import type { WeaponSlot } from '../content/mechas/types';
 import type { ViewMode } from '../gameplay/camera';
 import { AI_LABELS, type AIMode } from '../gameplay/ai-settings';
@@ -107,7 +108,7 @@ export class GameUI {
     if (screen === 'playing') { this.overlay.innerHTML = ''; return; }
     const cameraSetting = screen === 'paused' ? `<label>第三人称镜头 <select data-setting="wide-camera" aria-label="第三人称镜头"><option value="standard" ${this.wideCamera ? '' : 'selected'}>标准</option><option value="wide" ${this.wideCamera ? 'selected' : ''}>开阔</option></select></label>` : '';
     const settings = `<div class="settings-inline">${cameraSetting}<label>画质 <select data-setting="quality" aria-label="画质"><option value="auto">自动 · 动态调节</option><option value="medium">中 · 阴影开启</option><option value="low">低 · 流畅优先</option></select></label><label class="sound-setting"><input type="checkbox" data-setting="muted"/> 静音</label><label class="sound-setting"><input type="checkbox" data-setting="shake"/> 镜头震动</label></div>`;
-    const controls = `<dl class="controls-list"><div><dt>移动 / W 朝准星飞</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div><div><dt>第一 / 第三人称</dt><dd><kbd>T</kbd></dd></div><div><dt>飞行 / 降落</dt><dd><kbd>F</kbd></dd></div><div><dt>跳跃、上升 / 下降</dt><dd><kbd>Space</kbd><kbd>Ctrl</kbd></dd></div><div><dt>加速 / 松键悬停</dt><dd><kbd>Shift</kbd></dd></div><div><dt>攻击 / 瞄准</dt><dd><kbd>左键</kbd><kbd>右键</kbd></dd></div><div><dt>切换武器（机枪限 RX-78-2 和吉姆）</dt><dd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dd></div></dl>`;
+    const controls = `<dl class="controls-list"><div><dt>移动 / W 朝准星飞</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div><div><dt>第一 / 第三人称</dt><dd><kbd>T</kbd></dd></div><div><dt>${this.pilot === 'zeta' ? '变形起飞 / 降落' : '飞行 / 降落'}</dt><dd><kbd>F</kbd></dd></div><div><dt>跳跃、上升 / 下降</dt><dd><kbd>Space</kbd><kbd>Ctrl</kbd></dd></div><div><dt>加速 / 松键悬停</dt><dd><kbd>Shift</kbd></dd></div><div><dt>攻击 / 瞄准</dt><dd><kbd>左键</kbd><kbd>右键</kbd></dd></div><div><dt>切换武器（机枪限 RX-78-2 和吉姆）</dt><dd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dd></div></dl>`;
     if (screen === 'loading') this.overlay.innerHTML = `<div class="loading-screen"><div class="loading-mark">SD<span>＋</span></div><span class="micro-label">SYSTEM INITIALIZING</span><h2>准备出击</h2><p id="loading-message">载入城市与机体资源…</p><div class="loading-track"><i></i></div></div>`;
     const pilot = PLAYABLE_MECHAS[this.pilot];
     const mapSelect = `<label class="pilot-select map-select">作战地图<select data-setting="map" aria-label="作战地图">${Object.values(MAP_DEFINITIONS).map(map => `<option value="${map.id}" ${map.id === this.map.id ? 'selected' : ''}>${map.name}</option>`).join('')}</select></label>`;
@@ -146,7 +147,10 @@ export class GameUI {
       </section>
       <div class="hero-caption"><span class="micro-label">当前出击机体 / ${pilot.role}</span><h2>${pilot.code}<span>${pilot.english}</span></h2><p>${pilot.weapons}</p></div>
       <div class="menu-footer"><span>${this.map.subtitle}</span><span>单人作战 · 电脑键鼠</span></div>`;
-    if (screen === 'gallery') this.overlay.innerHTML = `<div class="gallery-header"><span class="micro-label">MOBILE SUIT ARCHIVE</span><h1>机体整备库<span>06</span></h1><p>选择机体 · 旋转检视 · 四款机体可出击</p></div><div class="gallery-cards"><button data-action="inspect-gundam" class="archive-card active"><span>01 / EARTH FEDERATION</span><h3>RX-78-2 高达</h3><p>光束步枪 · 120mm 机枪 · 光束军刀</p><b>可驾驶</b></button><button data-action="inspect-gm" class="archive-card"><span>02 / EARTH FEDERATION</span><h3>RGM-79 吉姆</h3><p>光束喷枪 · 120mm 机枪 · 单军刀背包</p><b>可驾驶</b></button><button data-action="inspect-zaku" class="archive-card"><span>03 / PRINCIPALITY OF ZEON</span><h3>MS-06F 扎古 II</h3><p>120mm 机枪 · 热能斧</p><b>普通敌机</b></button><button data-action="inspect-char-zaku" class="archive-card char-card"><span>04 / CHAR AZNABLE</span><h3>MS-06S 夏亚专用</h3><p>指挥官角 · 红色涂装 · 精英机动</p><b>精英敌机</b></button><button data-action="inspect-nu-gundam" class="archive-card nu-card"><span>05 / LONDO BELL</span><h3>RX-93 牛高达</h3><p>光束步枪 · 光束军刀 · 六枚自动浮游炮</p><b>可驾驶 · 浮游炮可被击落</b></button><button data-action="inspect-dom" class="archive-card dom-card"><span>06 / HEAVY ASSAULT</span><h3>MS-09 大魔</h3><p>追踪火箭筒 · 热能军刀 · 悬浮机动</p><b>可驾驶 · 重装突击</b></button></div><div class="gallery-actions"><button class="secondary-button" data-action="menu">← 返回作战准备</button><button class="secondary-button" data-action="rotate">旋转机体 ↻</button><button class="secondary-button" data-action="preview-weapon">切换展示武器 ⇄</button><button class="secondary-button sortie-button" data-action="sortie">驾驶高达出击 ↗</button></div>`;
+    if (screen === 'gallery') this.overlay.innerHTML = `<div class="gallery-header"><span class="micro-label">MOBILE SUIT ARCHIVE</span><h1>机体整备库<span>07</span></h1><p>选择机体 · 旋转检视 · 五款机体可出击</p></div><div class="gallery-cards"><button data-action="inspect-gundam" class="archive-card active"><span>01 / EARTH FEDERATION</span><h3>RX-78-2 高达</h3><p>光束步枪 · 120mm 机枪 · 光束军刀</p><b>可驾驶</b></button><button data-action="inspect-gm" class="archive-card"><span>02 / EARTH FEDERATION</span><h3>RGM-79 吉姆</h3><p>光束喷枪 · 120mm 机枪 · 单军刀背包</p><b>可驾驶</b></button><button data-action="inspect-zaku" class="archive-card"><span>03 / PRINCIPALITY OF ZEON</span><h3>MS-06F 扎古 II</h3><p>120mm 机枪 · 热能斧</p><b>普通敌机</b></button><button data-action="inspect-char-zaku" class="archive-card char-card"><span>04 / CHAR AZNABLE</span><h3>MS-06S 夏亚专用</h3><p>指挥官角 · 红色涂装 · 精英机动</p><b>精英敌机</b></button><button data-action="inspect-nu-gundam" class="archive-card nu-card"><span>05 / LONDO BELL</span><h3>RX-93 牛高达</h3><p>光束步枪 · 光束军刀 · 六枚自动浮游炮</p><b>可驾驶 · 浮游炮可被击落</b></button><button data-action="inspect-dom" class="archive-card dom-card"><span>06 / HEAVY ASSAULT</span><h3>MS-09 大魔</h3><p>追踪火箭筒 · 热能军刀 · 悬浮机动</p><b>可驾驶 · 重装突击</b></button><button data-action="inspect-zeta" class="archive-card zeta-card"><span>07 / A.E.U.G.</span><h3>MSZ-006 Z 高达</h3><p>光束步枪 · 光束军刀 · 变形飞行</p><b>可驾驶 · 可变形</b></button></div><div class="zeta-tools" hidden>
+        <button data-action="preview-flight" aria-pressed="false">预览变形</button>
+        <button data-action="export-zeta" title="下载当前武器配置的三维模型">下载 GLB ↓</button>
+      </div><div class="gallery-actions"><button class="secondary-button" data-action="menu">← 返回作战准备</button><button class="secondary-button" data-action="rotate">旋转机体 ↻</button><button class="secondary-button" data-action="preview-weapon">切换展示武器 ⇄</button><button class="secondary-button sortie-button" data-action="sortie">驾驶高达出击 ↗</button></div>`;
     if (screen === 'paused') this.overlay.innerHTML = `<div class="modal-scrim"></div><div class="pause-panel"><span class="micro-label">SYSTEM STANDBY</span><h1>作战暂停<span>Ⅱ</span></h1><p class="ai-description">${AI_LABELS[this.aiMode]}</p><p class="panel-subtitle">${data.message || '喘口气，准备下一次推进。'}</p><button class="primary-button" data-action="resume"><span>继续作战</span><span>→</span></button><button class="secondary-button" data-action="restart">重新出击 ↻</button><button class="text-button" data-action="menu">返回作战准备</button>${settings}${controls}</div>`;
     if (screen === 'victory' || screen === 'defeat') {
       const resultText = screen === 'victory'
@@ -191,9 +195,44 @@ export class GameUI {
     if (description) description.textContent = aiDescription(mode);
     this.el('ai-mode-label').textContent = AI_LABELS[mode];
   }
-  selectPreview(id: string): void {
+  async exportZeta(loadout: ZetaLoadout): Promise<void> {
+    const download = this.overlay.querySelector<HTMLButtonElement>('[data-action="export-zeta"]');
+    if (!download || download.disabled) return;
+    const label = '下载 GLB ↓';
+    download.disabled = true; download.textContent = '生成模型中…';
+    try {
+      const { exportZetaGLB } = await import('../content/mechas/zeta-export');
+      const bytes = await exportZetaGLB(loadout);
+      if (!download.isConnected) return;
+      const link = document.createElement('a');
+      link.download = 'MSZ-006-Zeta-' + ({ melee: 'Saber', ranged: 'Wave-Rider', unarmed: 'Unarmed' }[loadout]) + '.glb';
+      link.href = URL.createObjectURL(new Blob([bytes], { type: 'model/gltf-binary' }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      download.textContent = label;
+    } catch (error) {
+      console.error(error);
+      download.textContent = '重试下载 GLB';
+    } finally { download.disabled = false; }
+  }
+  selectPreview(id: string, flight = false, loadout: ZetaLoadout = 'ranged'): void {
+    const weapon = this.overlay.querySelector<HTMLButtonElement>('[data-action="preview-weapon"]');
+    if (weapon) {
+      const next = { ranged: '换光束军刀', melee: '空手展示', unarmed: '换光束步枪' };
+      weapon.textContent = (id === 'zeta' ? next[loadout] : '切换展示武器') + ' ⇄';
+    }
+    const tools = this.overlay.querySelector<HTMLElement>('.zeta-tools');
+    if (tools) {
+      tools.hidden = id !== 'zeta';
+      if (!tools.hidden) {
+        const transform = tools.querySelector<HTMLButtonElement>('[data-action="preview-flight"]')!;
+        transform.textContent = flight ? '恢复人形' : '预览变形';
+        transform.setAttribute('aria-pressed', String(flight));
+      }
+    }
     this.overlay.querySelectorAll<HTMLElement>('.archive-card').forEach(card => {
       const active = card.dataset.action === 'inspect-' + id;
+      if (active && !card.classList.contains('active')) card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       card.classList.toggle('active', active); card.setAttribute('aria-pressed', String(active));
     });
     const sortie = this.overlay.querySelector<HTMLButtonElement>('[data-action="sortie"]');
@@ -226,10 +265,15 @@ export class GameUI {
     const states = { grounded: '地面', takeoff: '起飞', hover: '悬停', flight: '飞行', boost: '加速', descent: '降落', jump: '跳跃' };
     this.el('flight-state').textContent = states[data.flightState];
     this.el('altitude').textContent = data.altitude.toFixed(1);
-    this.el('flight-system-label').textContent = data.sortieMode === 'unlimited' ? 'UNLIMITED BOOST' : 'FLIGHT SYSTEM';
+    const zeta = this.pilot === 'zeta';
+    const waveRider = zeta && !data.melee && ['hover', 'flight', 'boost', 'takeoff'].includes(data.flightState);
+    this.el('flight-system-label').textContent = waveRider ? 'WAVE RIDER' : data.sortieMode === 'unlimited' ? 'UNLIMITED BOOST' : 'FLIGHT SYSTEM';
     this.el('flight-status').classList.toggle('low-energy', data.sortieMode === 'standard' && data.energy < 20);
     this.el('flight-status').classList.toggle('airborne', data.flightState !== 'grounded');
-    this.el('flight-hint').textContent = data.sortieMode === 'unlimited' ? '无限推进 · 飞行、冲刺、跳跃不耗能' :
+    const formHint = data.melee ? '1 切回步枪变形 · F 飞行或降落' :
+      waveRider ? '2 空中拔刀 · F 降落' : 'F 变形起飞 · Shift 加速';
+    this.el('flight-hint').textContent = zeta && (data.sortieMode === 'unlimited' || (!data.flightDenied && data.energy >= 20)) ? formHint :
+      data.sortieMode === 'unlimited' ? '无限推进 · 飞行、冲刺、跳跃不耗能' :
       data.flightDenied ? '能量不足 · 至少 20 才能启动飞行' :
       data.energy <= 0 && data.flightState !== 'grounded' ? '推进耗尽 · 降落后充能' :
       data.energy < 20 ? '能量偏低 · 建议落地充能' :

@@ -1,7 +1,7 @@
 import {
   BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, Group, Matrix4,
   Mesh, MeshStandardMaterial, SphereGeometry, Shape, TorusGeometry, TubeGeometry,
-  CatmullRomCurve3, Float32BufferAttribute, Vector3, type Object3D, type Material,
+  CatmullRomCurve3, Float32BufferAttribute, Uint16BufferAttribute, Vector3, type Object3D, type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,7 +12,13 @@ export type Vec3 = readonly [number, number, number];
 export class GeometryResources {
   // Battle-only detail reduces tessellation without changing part dimensions,
   // joints, weapon sockets or the collision body.
-  constructor(private readonly compact = false) {}
+  readonly paint?: MeshStandardMaterial;
+  constructor(private readonly compact = false, batchPaint = false) {
+    if (batchPaint) {
+      this.paint = new MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .15 });
+      this.materials.set('paint', this.paint);
+    }
+  }
   private geometries = new Map<string, BufferGeometry>();
   private materials = new Map<string, MeshStandardMaterial>();
   private disposed = false;
@@ -163,9 +169,15 @@ export function mergeArmor(armor: Group, resources: GeometryResources): void {
   const byMaterial = new Map<Material, Mesh[]>();
   armor.children.forEach((child) => {
     if (child instanceof Mesh && !Array.isArray(child.material)) {
-      const meshes = byMaterial.get(child.material) ?? [];
+      // Non-emissive plates share one shader. Bake their linear colors into
+      // the vertices while preserving moving joints and independent lights.
+      const m = child.material;
+      const key = resources.paint && m instanceof MeshStandardMaterial && !m.map &&
+        !m.transparent && !m.vertexColors && !m.emissiveIntensity && m.roughness === resources.paint.roughness &&
+        m.metalness === resources.paint.metalness ? resources.paint : m;
+      const meshes = byMaterial.get(key) ?? [];
       meshes.push(child);
-      byMaterial.set(child.material, meshes);
+      byMaterial.set(key, meshes);
     }
   });
   byMaterial.forEach((meshes, material) => {
@@ -174,6 +186,12 @@ export function mergeArmor(armor: Group, resources: GeometryResources): void {
       mesh.updateMatrix();
       const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
       geometry.deleteAttribute('uv');
+      if (material === resources.paint) {
+        const color = (mesh.material as MeshStandardMaterial).color;
+        const attr = new Uint16BufferAttribute(geometry.attributes.position.count * 3, 3, true);
+        for (let i = 0; i < attr.count; i++) attr.setXYZ(i, color.r, color.g, color.b);
+        geometry.setAttribute('color', attr);
+      }
       return geometry.applyMatrix4(mesh.matrix as Matrix4);
     });
     const merged = mergeGeometries(pieces);

@@ -13,6 +13,7 @@ import { WEAPON_DEFINITIONS } from '../content/weapons';
 import { GameUI, type Screen, type EnemyMarker, type SortieMode, type BattleMode } from '../ui/ui';
 import { ThreatDisplay, type Threat } from '../ui/threats';
 import { Actor } from './actor';
+import type { ZetaLoadout } from '../content/mechas/zeta-export';
 import { rigOccluded } from './occlusion';
 import { Mission } from './mission';
 import { ThirdPersonCamera } from './camera';
@@ -56,7 +57,8 @@ export class Game {
   private frames = 0;
   private fps = 60;
   private galleryRotation = 0;
-  private galleryWeapon = false;
+  private galleryWeapon: ZetaLoadout = 'ranged';
+  private galleryFlight = false;
   private selectedPreview = 'gundam';
   private selectedPlayer: PlayableMechaId = 'gundam';
   private selectedBattleMode: BattleMode = 'campaign';
@@ -183,20 +185,54 @@ export class Game {
     }
     if (this.mode === 'loading' || this.mode === 'error') return;
     if (action === 'menu') { this.mode = 'menu'; this.input.unlock(); this.audio.stop(); this.showMenu(); return; }
-    if (action === 'gallery') { this.selectedPreview = 'dom'; this.show('gallery'); this.ui.selectPreview(this.selectedPreview); this.galleryRotation = 0; this.layoutExhibit(); return; }
+    if (action === 'gallery') {
+      this.show('gallery'); this.galleryRotation = 0;
+      this.preview(this.selectedPlayer);
+      return;
+    }
+    if (this.mode === 'gallery' && this.selectedPreview === 'zeta') {
+      if (action === 'preview-flight') {
+        this.galleryFlight = !this.galleryFlight;
+        if (this.galleryWeapon === 'melee') this.galleryWeapon = 'ranged';
+        this.preview('zeta');
+        return;
+      }
+      if (action === 'export-zeta') { await this.ui.exportZeta(this.galleryWeapon); return; }
+    }
     if (action === 'sortie' && isPlayableMecha(this.selectedPreview)) {
       this.selectedPlayer = this.selectedPreview;
       return this.start();
     }
     if (action === 'rotate') this.galleryRotation += Math.PI / 6;
     if (action === 'preview-weapon') {
-      this.galleryWeapon = !this.galleryWeapon;
-      this.exhibit.forEach(actor => actor.setWeapon(this.galleryWeapon ? 'melee' : 'ranged'));
+      this.galleryWeapon = this.galleryWeapon === 'ranged' ? 'melee'
+        : this.galleryWeapon === 'melee' && this.selectedPreview === 'zeta' ? 'unarmed' : 'ranged';
+      this.galleryFlight = false;
+      this.preview(this.selectedPreview);
     }
-    if (action.startsWith('inspect-')) {
-      this.selectedPreview = action.slice(8);
-      this.ui.selectPreview(this.selectedPreview);
+    if (action.startsWith('inspect-') && this.mode === 'gallery') {
+      const id = action.slice(8);
+      if (!Object.hasOwn(MECHA_DEFINITIONS, id)) return;
+      this.galleryFlight = false;
+      this.preview(id);
     }
+  }
+  private preview(id: string): void {
+    this.selectedPreview = id;
+    if (id !== 'zeta' && this.galleryWeapon === 'unarmed') this.galleryWeapon = 'ranged';
+    const actor = this.exhibitActor(id);
+    actor.setWeapon(this.galleryWeapon === 'melee' ? 'melee' : 'ranged');
+    if (id === 'zeta') actor.rig.root.getObjectByName('ranged-weapon')!.visible = this.galleryWeapon === 'ranged';
+    this.ui.selectPreview(id, this.galleryFlight, this.galleryWeapon);
+    this.layoutExhibit();
+  }
+  private exhibitActor(id: string): Actor {
+    const existing = this.exhibit.find(actor => actor.definition.id === id);
+    if (existing) return existing;
+    const actor = new Actor('preview-' + id, getMechaDefinition(id), isPlayableMecha(id) ? 'player' : 'enemy');
+    this.exhibit.push(actor);
+    this.graphics.scene.add(actor.rig.root);
+    return actor;
   }
   private clearActors(): void {
     this.remoteWeapons?.dispose(); this.remoteWeapons = undefined; this.remoteHurtUntil?.clear();
@@ -207,13 +243,16 @@ export class Game {
     this.projectiles.clear(); this.effects.clear(); this.ui.clear(); this.threats?.clear();
   }
   private showMenu(): void {
-    this.clearActors(); this.ended = false; this.accumulator = 0; this.galleryWeapon = false; this.galleryRotation = 0; this.selectedPreview = this.selectedPlayer;
+    this.clearActors(); this.ended = false; this.accumulator = 0; this.galleryWeapon = 'ranged'; this.galleryRotation = 0; this.selectedPreview = this.selectedPlayer;
     this.ui.setPilot(this.selectedPlayer);
     this.ui.setBattleMode(this.selectedBattleMode);
     this.ui.setSortieMode(this.selectedSortieMode);
-    for (const id of Object.keys(MECHA_DEFINITIONS)) {
-      const actor = new Actor('preview-' + id, getMechaDefinition(id), isPlayableMecha(id) ? 'player' : 'enemy');
-      this.exhibit.push(actor); this.graphics.scene.add(actor.rig.root);
+    this.galleryFlight = false;
+    // Build display-only suits on first inspection. On SELENE only the selected
+    // pilot is visible. Preserve the original supporting cast on the city map.
+    this.exhibitActor(this.selectedPlayer);
+    if (!this.map.environment?.dense) {
+      for (const id of ['gundam', 'gm', 'zaku', 'char-zaku', 'nu-gundam']) this.exhibitActor(id);
     }
     this.show('menu'); this.layoutExhibit(); this.updateExhibit(0);
   }
@@ -222,11 +261,12 @@ export class Game {
     this.exhibit.forEach((actor, index) => {
       const gallery = this.mode === 'gallery';
       const hero = actor.definition.id === this.selectedPlayer;
-      actor.rig.root.visible = gallery ? actor.definition.id === this.selectedPreview : hero || (!this.map.environment?.dense && actor.definition.id !== 'dom');
+      actor.rig.root.visible = gallery ? actor.definition.id === this.selectedPreview
+        : hero || (!this.map.environment?.dense && actor.definition.id !== 'dom' && actor.definition.id !== 'zeta');
       const backdropX = actor.definition.id === 'zaku' ? 8 : actor.definition.id === 'char-zaku' ? -13 : actor.definition.id === 'nu-gundam' ? -21 : -6;
       actor.position.set(spawn.x + (gallery ? 0 : hero ? 0 : backdropX),
         0, spawn.z + (gallery || hero || this.map.previewSpawn ? 0 : -8));
-      actor.yaw = Math.PI + (gallery ? 0.12 : -0.15);
+      actor.yaw = Math.PI + (gallery ? (actor.definition.id === 'zeta' ? 0 : .12) : -.15);
     });
   }
   private updateExhibit(dt: number): void {
@@ -234,13 +274,24 @@ export class Game {
     this.exhibit.forEach(actor => {
       if (!actor.rig.root.visible) return;
       actor.yaw += this.galleryRotation;
-      if (this.mode === 'gallery' && actor.definition.id === this.selectedPreview) actor.yaw += Math.sin(this.simulationTime * 0.4) * 0.05;
+      if (this.mode === 'gallery' && actor.definition.id === 'zeta') {
+        actor.flightBlend = Math.max(0, Math.min(1, actor.flightBlend + (this.galleryFlight ? 1 : -1) * dt / 1.1));
+        actor.flying = actor.flightBlend > 0;
+        actor.grounded = !actor.flying;
+      } else if (this.mode === 'gallery') actor.yaw += Math.sin(this.simulationTime * 0.4) * 0.05;
       actor.updateVisual(this.simulationTime, false);
     });
     const spawn = this.map.previewSpawn ?? this.map.playerSpawn, gallery = this.mode === 'gallery';
     this.graphics.camera.position.set(spawn.x + (gallery ? 10.5 : 13), gallery ? 8.4 : 8.2, spawn.z + (gallery ? 17.5 : 18.8));
     this.graphics.camera.fov = gallery ? 43 : 47; this.graphics.camera.updateProjectionMatrix();
     this.graphics.camera.lookAt(spawn.x + (gallery ? 0 : -2.8), gallery ? 2.9 : 3.1, spawn.z - (gallery ? 0 : 0.5));
+    if (gallery && this.selectedPreview === 'zeta') {
+      const blend = this.exhibitActor('zeta').flightBlend;
+      const camera = this.graphics.camera;
+      const distance = Math.max(15.6, 13 / camera.aspect);
+      camera.position.set(spawn.x, 4.6 + 6.6 * blend, spawn.z + distance);
+      camera.lookAt(spawn.x, 1.65 + .55 * blend, spawn.z);
+    }
     this.graphics.followSun(new Vector3(spawn.x, 0, spawn.z));
   }
   private async start(): Promise<void> {
@@ -258,7 +309,7 @@ export class Game {
       this.remoteWeapons = new RemoteWeaponRuntime(this.projectiles);
       this.graphics.scene.add(this.remoteWeapons.root); this.remoteWeapons.attach(this.player);
     }
-    this.camera.update(this.player.position, false, this.world.colliders, 1 / 60, true, false, this.player.definition.height);
+    this.camera.update(this.player.position, false, this.world.colliders, 1 / 60, true, false, this.player.definition.height, this.player.definition.id === 'zeta' ? 0 : undefined);
     this.firstPersonWeapon.update(this.player, this.graphics.camera, 0, 0, false);
     try {
       // An unavailable/suspended sound device must not hold the game in its menu.
@@ -444,7 +495,8 @@ export class Game {
       const aimed = firstSegmentHit(this.graphics.camera.position, far, walls, this.enemies.filter(e => !e.dead).map(e => e.hitBody()));
       this.remoteWeapons.step(dt, alive, walls, this.map.bounds, aimed?.type === 'actor' ? aimed.id : undefined);
     }
-    this.camera.update(player.position, this.input.aiming, walls, dt, false, player.flying && player.boosting, player.definition.height);
+    this.camera.update(player.position, this.input.aiming, walls, dt, false, player.flying && player.boosting, player.definition.height,
+      player.definition.id === 'zeta' ? player.flightBlend : undefined);
     this.firstPersonWeapon?.update(player, this.graphics.camera, dt, this.simulationTime, this.input.aiming);
     this.firePlayer(); this.melee(player, this.enemies);
     for (const { enemy, fire, slash } of enemyActions) {
@@ -600,7 +652,7 @@ export class Game {
       renderer: { pixelRatio: this.graphics.renderer.getPixelRatio(), shadowSize: this.graphics.sun.castShadow ? this.graphics.sun.shadow.mapSize.x : 0, calls: this.graphics.renderer.info.render.calls, triangles: this.graphics.renderer.info.render.triangles, geometries: this.graphics.renderer.info.memory.geometries, textures: this.graphics.renderer.info.memory.textures },
       mission: { status: this.mission.status, wave: this.mission.waveIndex + 1, remaining: this.mission.remaining, kills: this.mission.kills, elapsed: this.mission.elapsed },
       player: this.player ? { type: this.player.definition.id, x: this.player.position.x, y: this.player.position.y, z: this.player.position.z, health: this.player.health, energy: this.player.energy, slot: this.player.slot, yaw: this.player.yaw, heat: this.player.rifle.heat,
-        flightState: this.player.flightState, velocity: this.player.velocity.toArray(), altitude: this.player.altitude } : null,
+        flightState: this.player.flightState, flightBlend: this.player.flightBlend, velocity: this.player.velocity.toArray(), altitude: this.player.altitude } : null,
       remoteUnits: this.remoteWeapons?.snapshot() ?? [], activeProjectiles: this.projectiles.activeCount,
       camera: { wide: this.camera.wide, x: this.graphics.camera.position.x, y: this.graphics.camera.position.y, z: this.graphics.camera.position.z, yaw: this.camera.yaw, pitch: this.camera.pitch },
       enemies: this.enemies.map(e => { const s = e.position.clone().add(new Vector3(0, 3.5, 0)).project(this.graphics.camera); return { id: e.id, type: e.definition.id, x: e.position.x, y: e.position.y, z: e.position.z, energy: e.energy, flightState: e.flightState, health: e.health, screenX: (s.x * 0.5 + 0.5) * innerWidth, screenY: (-s.y * 0.5 + 0.5) * innerHeight, visible: s.z >= -1 && s.z <= 1 }; }) };

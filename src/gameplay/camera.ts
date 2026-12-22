@@ -33,7 +33,7 @@ export class ThirdPersonCamera {
   private wallSource?: RectCollider[];
   private expandedWalls: RectCollider[] = [];
   constructor(readonly camera: PerspectiveCamera) {}
-  update(position: Vector3, aiming: boolean, walls: RectCollider[], dt: number, snap = false, flightBoost = false, height = 6.55): void {
+  update(position: Vector3, aiming: boolean, walls: RectCollider[], dt: number, snap = false, flightBoost = false, height = 6.55, wingBlend?: number): void {
     snap ||= this.appliedViewMode !== this.viewMode;
     if (snap || !this.shakeEnabled) this.clearImpact();
     this.elapsed += dt;
@@ -43,14 +43,18 @@ export class ThirdPersonCamera {
     if (firstPerson) {
       this.camera.position.set(position.x, position.y + height * 0.82, position.z);
     } else {
-      const distance = aiming ? 7.7 : (this.wide ? 14.5 : 12.5) + (flightBoost ? 1.5 : 0);
-      const shoulder = aiming ? 2.35 : this.wide ? 2.75 : 2.0;
+      // Raise the sight line as the wings unfold so they stay below the
+      // reticle. The collision pivot stays inside the pilot's body.
+      const wings = wingBlend ?? 0;
+      const distance = aiming ? 7.7 + wings * 2.2 : (this.wide ? 14.5 : 12.5) + (flightBoost ? 1.5 : 0);
+      const shoulder = wingBlend !== undefined ? (this.wide ? 3.05 : 2.85)
+        : aiming ? 2.35 : this.wide ? 2.75 : 2.0;
       if (this.wallSource !== walls) {
         this.wallSource = walls;
         this.expandedWalls = walls.map(w => ({ ...w, minX: w.minX - 0.4, maxX: w.maxX + 0.4, minZ: w.minZ - 0.4, maxZ: w.maxZ + 0.4, height: w.height + 0.4 }));
       }
       this.pivot.set(position.x, position.y + 4.1, position.z);
-      this.target.set(position.x + Math.cos(this.yaw) * shoulder, position.y + 4.1, position.z - Math.sin(this.yaw) * shoulder);
+      this.target.set(position.x + Math.cos(this.yaw) * shoulder, position.y + 4.1 + 1.32 * wings, position.z - Math.sin(this.yaw) * shoulder);
       // The actor's center is safe; its shoulder offset may already cross a wall.
       const shoulderHit = firstSegmentHit(this.pivot, this.target, this.expandedWalls, []);
       if (shoulderHit) this.target.lerpVectors(this.pivot, this.target, Math.max(0, shoulderHit.t - 0.03));

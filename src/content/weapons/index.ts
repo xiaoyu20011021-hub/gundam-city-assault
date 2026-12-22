@@ -17,6 +17,7 @@ export interface WeaponDefinition {
   homing?: { range: number; acquireAngle: number; trackingAngle: number; turnRate: number; duration: number };
 }
 export const WEAPON_DEFINITIONS: Record<string, WeaponDefinition> = {
+  'zeta-rifle': { id: 'zeta-rifle', name: 'Z 光束步枪', kind: 'projectile', visual: 'beam', damage: 90, cooldown: 0.24, range: 225, speed: 255, color: 0xff86c9, heatPerShot: 24, cooling: 38 },
   'nu-beam-rifle': { id: 'nu-beam-rifle', name: '牛高达光束步枪', kind: 'projectile', visual: 'beam', damage: 95, cooldown: 0.26, range: 220, speed: 240, color: 0xffe18c, heatPerShot: 23, cooling: 38 },
   'fin-funnel-beam': { id: 'fin-funnel-beam', name: 'Fin Funnel 光束', kind: 'projectile', visual: 'beam', damage: 12, cooldown: 1.2, range: 100, speed: 220, color: 0xffd36f, heatPerShot: 0, cooling: 0 },
   'beam-spray-gun': { id: 'beam-spray-gun', name: '光束喷枪', kind: 'projectile', damage: 65, cooldown: 0.2, range: 160, speed: 220, color: 0xff8bbd, heatPerShot: 16, cooling: 42 },

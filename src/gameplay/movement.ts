@@ -84,7 +84,15 @@ export function stepPlayerMovement(actor: Actor, input: MovementIntent, dt: numb
   }
   actor.speed = Math.hypot(actor.velocity.x, actor.velocity.z);
   const blend = 1 - Math.exp(-dt * 10);
-  actor.flightBlend += ((actor.flying ? 1 : 0) - actor.flightBlend) * blend;
+  // The folded flight form carries the long rifle. A saber needs the arms
+  // unfolded, even while hovering. Changing form never cancels actual flight.
+  const transforming = actor.definition.id === 'zeta';
+  const extended = actor.flying && !(transforming && actor.slot === 'melee');
+  if (transforming) {
+    // The blade becomes active after 180 ms. Finish unfolding by then.
+    const travel = dt / (actor.slot === 'melee' ? .18 : .62);
+    actor.flightBlend = extended ? Math.min(1, actor.flightBlend + travel) : Math.max(0, actor.flightBlend - travel);
+  } else actor.flightBlend += ((extended ? 1 : 0) - actor.flightBlend) * blend;
   actor.bank += ((actor.flying ? -input.x * 0.16 : 0) - actor.bank) * blend;
   actor.flightPitch += ((actor.flying ? -Math.min(1, actor.speed / actor.definition.flightSpeed) * 0.17 : 0) - actor.flightPitch) * blend;
 }
