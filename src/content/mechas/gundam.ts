@@ -1,6 +1,6 @@
 import { Group } from 'three';
 import { createGundamWeapons } from '../weapons/models';
-import { assembleRig } from './animation';
+import { articulatedLeg, assembleRig } from './animation';
 import { createFederationHead } from './federation-heads';
 import { GeometryResources, group, mergeArmor, part, rod } from './geometry';
 import type { MechaDefinition, MechaRig } from './types';
@@ -66,7 +66,7 @@ export function createFederationRig(gm: boolean): MechaRig {
   const head = createFederationHead(torso, resources, gm);
 
   const arms: Group[] = [];
-  const legs: Group[] = [];
+  const legs: ReturnType<typeof articulatedLeg>[] = [];
   for (const side of [-1, 1]) {
     const arm = group(torso, side < 0 ? 'left-arm' : 'right-arm', [side * 1.5, 1.11, 0]);
     const armor = group(arm, 'arm-armor');
@@ -81,17 +81,17 @@ export function createFederationRig(gm: boolean): MechaRig {
     arms.push(arm);
 
     const leg = group(root, side < 0 ? 'left-leg' : 'right-leg', [side * 0.58, 1.95, 0]);
-    const legArmor = group(leg, 'leg-armor');
-    part(legArmor, resources.box(0.72, 0.69, 0.73), white, [0, -0.24, 0]);
-    part(legArmor, resources.cylinder(0.23, 0.23, 0.53), dark, [0, -0.59, 0], [0, 0, Math.PI / 2]);
-    part(legArmor, resources.armor([[-0.43, 0.44, 0.44, 0.02], [0.08, 0.48, 0.5, 0.04], [0.43, 0.36, 0.39, 0]], 0.33), white, [0, -0.98, 0]);
-    part(legArmor, resources.box(0.62, 0.3, 0.24), white, [0, -0.65, -0.57]);
-    part(legArmor, resources.box(0.52, 0.08, 0.05), pale, [0, -0.64, -0.725]);
-    part(legArmor, resources.armor([[-0.3, 0.54, 0.78, -0.04], [-0.1, 0.56, 0.78, -0.04], [0.3, 0.43, 0.59, 0.07]], 0.2), red, [0, -1.65, -0.2]);
-    part(legArmor, resources.box(0.74, 0.32, 0.65), white, [0, -1.36, 0.02]);
-    part(legArmor, resources.box(0.92, 0.1, 1.18), dark, [0, -1.82, -0.38]);
-    mergeArmor(legArmor, resources);
-    legs.push(leg);
+    const joints = articulatedLeg(leg);
+    part(joints.thigh, resources.box(0.72, 0.69, 0.73), white, [0, -0.24, 0]);
+    part(joints.thigh, resources.cylinder(0.23, 0.23, 0.53), dark, [0, -0.59, 0], [0, 0, Math.PI / 2]);
+    part(joints.shin, resources.armor([[-0.43, 0.44, 0.44, 0.02], [0.08, 0.48, 0.5, 0.04], [0.43, 0.36, 0.39, 0]], 0.33), white, [0, -0.98, 0]);
+    part(joints.shin, resources.box(0.62, 0.3, 0.24), white, [0, -0.65, -0.57]);
+    part(joints.shin, resources.box(0.52, 0.08, 0.05), pale, [0, -0.64, -0.725]);
+    part(joints.boot, resources.armor([[-0.3, 0.54, 0.78, -0.04], [-0.1, 0.56, 0.78, -0.04], [0.3, 0.43, 0.59, 0.07]], 0.2), red, [0, -1.65, -0.2]);
+    part(joints.boot, resources.box(0.74, 0.32, 0.65), white, [0, -1.36, 0.02]);
+    part(joints.boot, resources.box(0.92, 0.1, 1.18), dark, [0, -1.82, -0.38]);
+    mergeArmor(joints.shin, resources); mergeArmor(joints.boot, resources);
+    legs.push(joints);
   }
 
   const shield = group(arms[0], 'shield', [-0.5, -0.56, -0.32]);
@@ -106,8 +106,8 @@ export function createFederationRig(gm: boolean): MechaRig {
   mergeArmor(shieldArmor, resources);
   mergeArmor(body, resources);
   const weapons = createGundamWeapons(arms[1], resources, gm);
-  return assembleRig({ root, resources, weapons, thrusters, stowedSaber,
-    joints: { torso, head, leftArm: arms[0], rightArm: arms[1], leftLeg: legs[0], rightLeg: legs[1] },
+  return assembleRig({ root, resources, weapons, thrusters, stowedSaber, legs,
+    joints: { torso, head, leftArm: arms[0], rightArm: arms[1], leftLeg: legs[0].hip, rightLeg: legs[1].hip },
   });
 }
 

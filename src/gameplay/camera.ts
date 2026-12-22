@@ -7,6 +7,24 @@ export type ViewMode = 'third-person' | 'first-person';
 export class ThirdPersonCamera {
   viewMode: ViewMode = 'third-person';
   private appliedViewMode: ViewMode = 'third-person';
+  wide = true;
+  shakeEnabled = false;
+  private impulse = 0;
+  private elapsed = 0;
+
+  impact(strength: number): void {
+    if (!this.shakeEnabled) return;
+    this.impulse = Math.min(1, Math.max(this.impulse, strength));
+    this.elapsed = 0;
+  }
+
+  clearImpact(): void { this.impulse = 0; }
+
+  // Optical roll only. No changes to mouse input, shot direction or collision geometry.
+  get roll(): number {
+    return this.shakeEnabled ? this.impulse * 0.011 * Math.sin(this.elapsed * 66) : 0;
+  }
+
   yaw = 0;
   pitch = 0.13;
   private target = new Vector3();
@@ -17,12 +35,16 @@ export class ThirdPersonCamera {
   constructor(readonly camera: PerspectiveCamera) {}
   update(position: Vector3, aiming: boolean, walls: RectCollider[], dt: number, snap = false, flightBoost = false, height = 6.55): void {
     snap ||= this.appliedViewMode !== this.viewMode;
+    if (snap || !this.shakeEnabled) this.clearImpact();
+    this.elapsed += dt;
+    this.impulse = Math.max(0, this.impulse - dt * 4.4);
     this.appliedViewMode = this.viewMode;
     const firstPerson = this.viewMode === 'first-person';
     if (firstPerson) {
       this.camera.position.set(position.x, position.y + height * 0.82, position.z);
     } else {
-      const distance = aiming ? 7.7 : flightBoost ? 14 : 12.5, shoulder = aiming ? 2.35 : 2.0;
+      const distance = aiming ? 7.7 : (this.wide ? 14.5 : 12.5) + (flightBoost ? 1.5 : 0);
+      const shoulder = aiming ? 2.35 : this.wide ? 2.75 : 2.0;
       if (this.wallSource !== walls) {
         this.wallSource = walls;
         this.expandedWalls = walls.map(w => ({ ...w, minX: w.minX - 0.4, maxX: w.maxX + 0.4, minZ: w.minZ - 0.4, maxZ: w.maxZ + 0.4, height: w.height + 0.4 }));

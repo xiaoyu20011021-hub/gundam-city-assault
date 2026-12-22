@@ -39,3 +39,37 @@ it('exposes detached active-shot snapshots and never reuses a shot identity', ()
   shots.update(2, [], [], () => {}); expect(shots.snapshot()).toHaveLength(0);
   shots.dispose(); owner.dispose();
 });
+
+it('uses one batched glow for beams only and clears it when the shot ends', () => {
+  const shots = new ProjectileSystem(), origin = new Vector3(0, 3, 0), forward = new Vector3(0, 0, -1);
+  const glow = shots.root.getObjectByName('beam-glow') as InstancedMesh;
+  for (const id of ['beam-rifle', 'zaku-machinegun', 'fin-funnel-beam']) {
+    shots.fire({ id: 'player', team: 'player' }, origin, forward, WEAPON_DEFINITIONS[id]);
+  }
+  shots.update(1 / 60, [], [], () => {});
+  expect(glow.count).toBe(2);
+  const matrix = new Matrix4();
+  glow.getMatrixAt(0, matrix);
+  expect(new Vector3().setFromMatrixPosition(matrix).z).toBeGreaterThan(shots.snapshot()[0].position.z);
+  shots.update(0.1, [], [{minX: -2, maxX: 2, minZ: -6, maxZ: -5, height: 6}], () => {});
+  expect(glow.count).toBe(0);
+  shots.clear(); expect(glow.count).toBe(0);
+  shots.dispose();
+});
+
+it('shares target shapes within a volley but never shoots a destroyed actor twice', () => {
+  const shots = new ProjectileSystem();
+  const target = new Actor('target', getMechaDefinition('gm'), 'enemy');
+  const other = new Actor('other', getMechaDefinition('gm'), 'enemy');
+  target.position.z = -7; other.position.z = -12;
+  let calls = 0;
+  const hitBody = target.hitBody.bind(target);
+  target.hitBody = () => { calls++; return hitBody(); };
+  for (let i = 0; i < 4; i++) shots.fire({id:'player', team:'player'}, new Vector3(0,3,0), new Vector3(0,0,-1), WEAPON_DEFINITIONS['beam-rifle']);
+  const hits: string[] = [];
+  shots.update(.01, [target, other], [], () => {});
+  expect(calls).toBe(1);
+  shots.update(.05, [target, other], [], (_p, _amount, actor) => { if (actor) { hits.push(actor.id); actor.dead = true; } });
+  expect(hits).toEqual(['target', 'other']);
+  target.dispose(); other.dispose(); shots.dispose();
+});

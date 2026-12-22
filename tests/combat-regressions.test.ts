@@ -19,7 +19,7 @@ function subject(player: Actor, enemies: Actor[] = []) {
     world: { colliders: [] }, map: cityDefinition, simulationTime: 0, selectedAiMode: 'classic',
     selectedBattleMode: 'duel', selectedSortieMode: 'standard', best: 0,
     input: { firing: false, aiming: false, keys: new Set(), takeKey: () => false, unlock() {}, clear() {} },
-    projectiles: new ProjectileSystem(), effects: { burst() {}, update() {}, trail() {} },
+    projectiles: new ProjectileSystem(), effects: { burst() {}, update() {}, trail() {}, defeat() {}, ejectCasing() {}, groundDust() {} },
     bus: { emit() {} }, audio: { play() {} }, stepSoundTime: 10, boostSoundTime: 10,
     result: undefined as unknown,
     show(screen: string, data: unknown) { this.mode = screen; this.result = data; },

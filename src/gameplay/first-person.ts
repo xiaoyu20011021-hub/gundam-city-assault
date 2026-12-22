@@ -18,14 +18,16 @@ export class FirstPersonWeapon {
   private readonly flash: Group;
   private disposed = false;
   private alternate = false;
+  private readonly heavy: boolean;
 
   constructor(pilot: boolean | MechaDefinition) {
+    this.heavy = typeof pilot !== 'boolean' && pilot.id === 'dom';
     const gm = typeof pilot === 'boolean' ? pilot : pilot.id === 'gm';
     this.scene.add(this.root, new HemisphereLight(0xd9edff, 0x657381, 2));
     const light = new DirectionalLight(0xffffff, 2.8);
     light.position.set(-3, 5, 2); this.scene.add(light);
     const hand = group(this.root, 'first-person-hand');
-    const armor = this.resources.material(typeof pilot !== 'boolean' && pilot.id === 'dom' ? 0x7453a0 : gm ? 0xd5e5dc : 0xf0f2ed);
+    const armor = this.resources.material(this.heavy ? 0x7453a0 : gm ? 0xd5e5dc : 0xf0f2ed);
     const dark = this.resources.material(0x263447);
     part(hand, this.resources.box(0.48, 0.38, 0.49), dark, [0, -0.12, 0]);
     part(hand, this.resources.box(0.6, 0.72, 0.64), armor, [0, -0.62, 0.12]);
@@ -42,31 +44,36 @@ export class FirstPersonWeapon {
 
   update(actor: Actor, camera: PerspectiveCamera, dt: number, time: number, aiming: boolean): void {
     this.camera.aspect = camera.aspect; this.camera.fov = camera.fov; this.camera.updateProjectionMatrix();
-    this.alternate = actor.slot === 'alternate-ranged';
+    const alternate = actor.slot === 'alternate-ranged';
+    if (actor.slot === 'melee' || alternate !== this.alternate) { this.recoil = 0; this.flashTime = 0; }
+    this.alternate = alternate;
     this.weapons.ranged.visible = actor.slot === 'ranged';
     if (this.weapons.alternateRanged) this.weapons.alternateRanged.visible = this.alternate;
     this.weapons.melee.visible = actor.slot === 'melee';
-    this.recoil = Math.max(0, this.recoil - dt * 8);
+    this.recoil = Math.max(0, this.recoil - dt * (this.heavy ? 4 : this.alternate ? 11 : 7));
     this.flashTime = Math.max(0, this.flashTime - dt);
     const movement = actor.grounded ? Math.min(1, actor.speed / actor.definition.speed) : 0;
-    const swing = actor.slot === 'melee' && actor.swing.running ? Math.sin(actor.swing.progress * Math.PI) : 0;
+    const swing = actor.slot === 'melee' && actor.swing.running ? Math.sin(actor.visualAttack * Math.PI) : 0;
+    const kick = this.recoil * (this.heavy ? 1.55 : this.alternate ? 0.48 : 1);
     this.root.position.set((aiming ? 0.32 : 0.58) - swing * 0.55,
       -0.48 + Math.sin(time * 10) * movement * 0.012 + swing * 0.22,
-      -0.9 + this.recoil * 0.1);
-    this.root.rotation.set(this.recoil * 0.065 - swing * 0.45, swing * 0.85, -0.04 - swing * 0.5);
+      -0.9 + kick * 0.1);
+    this.root.rotation.set(kick * 0.065 - swing * 0.45, swing * 0.85, -0.04 - swing * 0.5);
     this.flash.visible = actor.slot !== 'melee' && this.flashTime > 0;
-    const muzzle = this.alternate && this.weapons.alternateMuzzle ? this.weapons.alternateMuzzle : this.weapons.muzzle;
-    this.flash.position.copy(muzzle.position).add(muzzle.parent!.position);
+    this.flash.position.copy(this.muzzle.position).add(this.muzzle.parent!.position);
     this.scene.updateMatrixWorld(true);
     this.camera.updateMatrixWorld(true);
   }
 
   shot(): void { this.recoil = 1; this.flashTime = 0.055; }
 
+  get muzzle() {
+    return this.alternate && this.weapons.alternateMuzzle ? this.weapons.alternateMuzzle : this.weapons.muzzle;
+  }
+
   muzzleWorld(camera: PerspectiveCamera): Vector3 {
-    const muzzle = this.alternate && this.weapons.alternateMuzzle ? this.weapons.alternateMuzzle : this.weapons.muzzle;
     camera.updateMatrixWorld(true);
-    return muzzle.getWorldPosition(new Vector3()).applyMatrix4(camera.matrixWorld);
+    return this.muzzle.getWorldPosition(new Vector3()).applyMatrix4(camera.matrixWorld);
   }
 
   dispose(): void {

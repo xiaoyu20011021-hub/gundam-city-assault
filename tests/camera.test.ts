@@ -56,3 +56,39 @@ it('uses first-person aim and boost fields of view', () => {
   follower.update(new Vector3(), false, [], 1 / 60, true, true);
   expect(camera.fov).toBe(78);
 });
+
+it('offers more shoulder clearance in wide mode without changing aim or first-person pose', () => {
+  const camera = new PerspectiveCamera(), follower = new ThirdPersonCamera(camera);
+  follower.pitch = 0;
+  const pose = (wide: boolean, aiming = false) => {
+    follower.wide = wide;
+    follower.update(new Vector3(), aiming, [], 1 / 60, true);
+    return camera.position.clone();
+  };
+  expect(pose(true).z).toBeCloseTo(14.5);
+  expect(pose(false).z).toBeCloseTo(12.5);
+  expect(pose(true).x).toBeGreaterThan(pose(false).x);
+  expect(pose(true, true)).toEqual(pose(false, true));
+  follower.viewMode = 'first-person';
+  expect(pose(true)).toEqual(pose(false));
+});
+
+it('keeps the pulled-back camera in front of a wall visible only to the wide setting', () => {
+  const camera = new PerspectiveCamera(), follower = new ThirdPersonCamera(camera);
+  follower.pitch = 0;
+  follower.update(new Vector3(), false, [{ minX: -10, maxX: 10, minZ: 13, maxZ: 20, height: 20 }], 1 / 60, true);
+  expect(camera.position.z).toBeLessThan(12.6);
+  expect(camera.position.z).toBeGreaterThan(10);
+});
+
+it('keeps heavy-impact roll opt-in, brief and absent after a view change', () => {
+  const camera = new PerspectiveCamera(), follower = new ThirdPersonCamera(camera);
+  const step = () => follower.update(new Vector3(), false, [], 1 / 60);
+  follower.impact(1); step(); expect(follower.roll).toBe(0);
+  follower.shakeEnabled = true;
+  follower.impact(1); step(); expect(Math.abs(follower.roll)).toBeGreaterThan(0);
+  for (let i = 0; i < 15; i++) step();
+  expect(Math.abs(follower.roll)).toBe(0);
+  follower.impact(1); follower.viewMode = 'first-person'; step();
+  expect(Math.abs(follower.roll)).toBe(0);
+});

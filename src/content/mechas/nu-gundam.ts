@@ -2,7 +2,7 @@ import { Group, Object3D } from 'three';
 import { NU_FIN_FUNNELS } from '../remote-weapons/nu-fin-funnel';
 import { createNuFinFunnel } from '../remote-weapons/nu-fin-funnel-model';
 import { createNuWeapons } from '../weapons/nu-models';
-import { assembleRig } from './animation';
+import { articulatedLeg, assembleRig } from './animation';
 import { GeometryResources, group, mergeArmor, part, rod } from './geometry';
 import type { MechaDefinition, MechaRig } from './types';
 
@@ -106,7 +106,7 @@ export function createNuGundamRig(): MechaRig {
   part(mask, resources.plate([[-0.16, 0.14], [0.16, 0.14], [0.12, -0.18], [0, -0.27], [-0.12, -0.18]], 0.22), red, [0, -0.02, -1.12]);
   mergeArmor(mask, resources);
 
-  const arms: Group[] = [], legs: Group[] = [];
+  const arms: Group[] = [], legs: ReturnType<typeof articulatedLeg>[] = [];
   for (const side of [-1, 1]) {
     const arm = group(torso, side < 0 ? 'left-arm' : 'right-arm', [side * 1.48, 1.12, 0]);
     const armor = group(arm, 'nu-arm-armor');
@@ -121,17 +121,19 @@ export function createNuGundamRig(): MechaRig {
     mergeArmor(armor, resources); arms.push(arm);
 
     const leg = group(root, side < 0 ? 'left-leg' : 'right-leg', [side * 0.58, 1.95, 0]);
-    const legArmor = group(leg, 'nu-leg-armor');
-    part(legArmor, resources.box(0.72, 0.66, 0.73), white, [0, -0.22, 0]);
-    part(legArmor, resources.cylinder(0.22, 0.22, 0.5), dark, [0, -0.57, 0], [0, 0, Math.PI / 2]);
-    part(legArmor, resources.armor([[-0.43, 0.42, 0.43, 0], [0.2, 0.46, 0.46, 0.03], [0.45, 0.33, 0.35, 0]], 0.3), white, [0, -0.99, 0.05]);
-    part(legArmor, resources.box(0.59, 0.32, 0.23), navy, [0, -0.65, -0.51]);
-    part(legArmor, resources.box(0.4, 0.06, 0.035, 0.004), yellow, [0, -0.66, -0.649]);
-    part(legArmor, resources.box(0.7, 0.25, 0.59), white, [0, -1.42, 0]);
-    part(legArmor, resources.armor([[-0.23, 0.53, 0.81, 0], [0.07, 0.54, 0.77, 0], [0.28, 0.42, 0.57, 0.14]], 0.23), navy, [0, -1.66, -0.32]);
-    part(legArmor, resources.box(0.95, 0.12, 1.31), dark, [0, -1.89, -0.32]);
-    part(legArmor, resources.box(0.66, 0.07, 0.08), pale, [0, -1.62, -1.09]);
-    mergeArmor(legArmor, resources); legs.push(leg);
+    const joints = articulatedLeg(leg);
+    joints.thigh.name = 'nu-leg-armor';
+    part(joints.thigh, resources.box(0.72, 0.66, 0.73), white, [0, -0.22, 0]);
+    part(joints.thigh, resources.cylinder(0.22, 0.22, 0.5), dark, [0, -0.57, 0], [0, 0, Math.PI / 2]);
+    part(joints.shin, resources.armor([[-0.43, 0.42, 0.43, 0], [0.2, 0.46, 0.46, 0.03], [0.45, 0.33, 0.35, 0]], 0.3), white, [0, -0.99, 0.05]);
+    part(joints.shin, resources.box(0.59, 0.32, 0.23), navy, [0, -0.65, -0.51]);
+    part(joints.shin, resources.box(0.4, 0.06, 0.035, 0.004), yellow, [0, -0.66, -0.649]);
+    part(joints.boot, resources.box(0.7, 0.25, 0.59), white, [0, -1.42, 0]);
+    part(joints.boot, resources.armor([[-0.23, 0.53, 0.81, 0], [0.07, 0.54, 0.77, 0], [0.28, 0.42, 0.57, 0.14]], 0.23), navy, [0, -1.66, -0.32]);
+    part(joints.boot, resources.box(0.95, 0.12, 1.31), dark, [0, -1.89, -0.32]);
+    part(joints.boot, resources.box(0.66, 0.07, 0.08), pale, [0, -1.62, -1.09]);
+    mergeArmor(joints.shin, resources); mergeArmor(joints.boot, resources);
+    legs.push(joints);
   }
 
   const shield = group(arms[0], 'nu-shield', [-0.53, -0.55, -0.35]);
@@ -147,8 +149,8 @@ export function createNuGundamRig(): MechaRig {
   mergeArmor(shieldArmor, resources);
 
   const weapons = createNuWeapons(arms[1], resources);
-  const rig = assembleRig({ root, resources, weapons, thrusters, stowedSaber,
-    joints: { torso, head, leftArm: arms[0], rightArm: arms[1], leftLeg: legs[0], rightLeg: legs[1] },
+  const rig = assembleRig({ root, resources, weapons, thrusters, stowedSaber, legs,
+    joints: { torso, head, leftArm: arms[0], rightArm: arms[1], leftLeg: legs[0].hip, rightLeg: legs[1].hip },
   });
   rig.remoteMounts = remoteMounts;
   rig.stowedRemoteModels = stowedRemoteModels;

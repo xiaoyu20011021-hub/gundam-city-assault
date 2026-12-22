@@ -1,0 +1,35 @@
+/* The ring fills while the launcher aims. Only an actual lock gets a solid arrow. */
+.rocket-bearing, .incoming-hit {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+}
+.rocket-bearing {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #ffcc78;
+  background: radial-gradient(closest-side, #281d1b 83%, transparent 86%),
+    conic-gradient(currentColor var(--charge), #201815a6 0);
+  box-shadow: 0 1px 6px #0b111a99;
+}
+.rocket-bearing::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 95%, 50% 72%, 0 95%, 50% 0, 50% 32%, 31% 67%, 50% 57%, 69% 67%, 50% 32%);
+}
+.rocket-bearing.tracking { color: #ff755b; }
+.rocket-bearing.tracking::before {
+  clip-path: polygon(50% 0, 100% 95%, 50% 76%, 0 95%);
+}
+.incoming-hit {
+  width: 124px;
+  height: 124px;
+  left: calc(50% - 62px);
+  top: calc(50% - 62px);
+  border-radius: 50%;
+  background: conic-gradient(from -28deg, transparent, #ff674a 20deg 36deg, transparent 56deg);
+  mask-image: radial-gradient(closest-side, transparent 84%, #000 94%);
+}

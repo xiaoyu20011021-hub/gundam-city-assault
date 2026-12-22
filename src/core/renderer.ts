@@ -1,4 +1,5 @@
 import { ACESFilmicToneMapping, Color, DirectionalLight, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, type Object3D } from 'three';
+import { QualityControl, type Quality } from './quality';
 import type { MapDefinition } from '../content/maps/types';
 
 export class GameRenderer {
@@ -7,8 +8,11 @@ export class GameRenderer {
   readonly camera = new PerspectiveCamera(55, 1, 0.15, 1500);
   readonly sun = new DirectionalLight(0xe4edff, 3.2);
   readonly ambient = new HemisphereLight(0xb3c9e9, 0x666978, 1.65);
-  quality: 'low' | 'medium' = 'medium';
+  private control = new QualityControl('medium');
+  get quality(): Quality { return this.control.mode; }
+  needsRedraw = true;
   private resize = () => {
+    this.needsRedraw = true;
     const width = window.innerWidth, height = window.innerHeight;
     this.camera.aspect = width / height; this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
@@ -29,11 +33,27 @@ export class GameRenderer {
     this.setQuality('medium'); this.resize();
     window.addEventListener('resize', this.resize);
   }
-  setQuality(quality: 'low' | 'medium'): void {
-    this.quality = quality;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === 'low' ? 1 : 1.5));
-    this.renderer.shadowMap.enabled = quality === 'medium';
-    this.sun.castShadow = quality === 'medium';
+  setQuality(quality: Quality): void {
+    this.control = new QualityControl(quality);
+    this.applyQuality();
+  }
+  resetSamples(): void { this.control.resetWindow(); }
+  sampleFrame(dt: number): void {
+    if (this.control.sample(dt)) this.applyQuality();
+  }
+  private applyQuality(): void {
+    const { pixelLimit, shadows } = this.control.preset;
+    const pixelRatio = Math.min(window.devicePixelRatio, pixelLimit);
+    if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.shadowMap.enabled = this.sun.castShadow = shadows > 0;
+    const shadow = this.sun.shadow;
+    if (!shadows || shadows !== shadow.mapSize.x) {
+      // Three allocates the shadow target only once, even when mapSize changes.
+      shadow.map?.dispose();
+      shadow.map = null;
+      if (shadows) shadow.mapSize.set(shadows, shadows);
+    }
+    this.needsRedraw = true;
   }
   setEnvironment(environment?: MapDefinition['environment']): void {
     this.camera.far = environment?.far ?? 1500; this.camera.updateProjectionMatrix();
@@ -45,6 +65,7 @@ export class GameRenderer {
     this.sun.position.set(position.x + 36, 70, position.z + 30);
   }
   render(overlay?: { scene: Scene; camera: PerspectiveCamera }, hiddenBody?: Object3D): void {
+    this.needsRedraw = false;
     const visible = hiddenBody?.visible;
     const autoClear = this.renderer.autoClear, autoReset = this.renderer.info.autoReset;
     if (autoReset) this.renderer.info.reset();

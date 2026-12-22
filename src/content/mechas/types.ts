@@ -14,6 +14,7 @@ export interface MechaPose {
   hurt: number;
   charge?: number;
   recoil?: number;
+  compression?: number;
   flying?: boolean;
   flightBlend?: number;
   bank?: number;

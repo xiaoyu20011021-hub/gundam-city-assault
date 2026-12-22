@@ -7,7 +7,7 @@ export type SoundName = keyof typeof SOUND_FILES;
 export class GameAudio {
   private context = new AudioContext();
   private buffers = new Map<SoundName, AudioBuffer>();
-  private voices = new Set<AudioBufferSourceNode>();
+  private voices = new Set<AudioScheduledSourceNode>();
   private master = this.context.createGain();
   muted = false;
   constructor() { this.master.gain.value = 0.55; this.master.connect(this.context.destination); }
@@ -29,6 +29,23 @@ export class GameAudio {
     gain.gain.value = volume; source.connect(gain); gain.connect(this.master);
     source.onended = () => { this.voices.delete(source); source.disconnect(); gain.disconnect(); };
     this.voices.add(source); source.start();
+  }
+  cue(kind: 'warning' | 'defeat'): void {
+    if (this.muted || this.context.state !== 'running' || this.voices.size >= 23) return;
+    const now = this.context.currentTime;
+    const tones = kind === 'warning' ? [880, 660] : [640, 960];
+    tones.forEach((frequency, i) => {
+      const voice = this.context.createOscillator(), level = this.context.createGain();
+      const start = now + i * 0.095;
+      voice.type = 'triangle';
+      voice.frequency.value = frequency;
+      level.gain.setValueAtTime(0, start);
+      level.gain.linearRampToValueAtTime(0.16, start + 0.006);
+      level.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
+      voice.connect(level); level.connect(this.master);
+      voice.onended = () => { this.voices.delete(voice); voice.disconnect(); level.disconnect(); };
+      this.voices.add(voice); voice.start(start); voice.stop(start + 0.095);
+    });
   }
   stop(): void { for (const voice of this.voices) { try { voice.stop(); } catch { /* already ended */ } } }
   dispose(): void { this.stop(); this.master.disconnect(); void this.context.close(); }

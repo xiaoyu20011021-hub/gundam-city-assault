@@ -1,4 +1,5 @@
 import { Group, Vector3 } from 'three';
+import { parseQuality, type Quality } from '../core/quality';
 import { GameRenderer } from '../core/renderer';
 import { GameInput } from '../core/input';
 import { GameAudio } from '../core/audio';
@@ -10,6 +11,7 @@ import { getMechaDefinition, MECHA_DEFINITIONS } from '../content/mechas';
 import { isPlayableMecha, type PlayableMechaId } from '../content/mechas/playable';
 import { WEAPON_DEFINITIONS } from '../content/weapons';
 import { GameUI, type Screen, type EnemyMarker, type SortieMode, type BattleMode } from '../ui/ui';
+import { ThreatDisplay, type Threat } from '../ui/threats';
 import { Actor } from './actor';
 import { Mission } from './mission';
 import { ThirdPersonCamera } from './camera';
@@ -31,6 +33,7 @@ export class Game {
   readonly audio = new GameAudio();
   readonly bus = new EventBus();
   readonly ui: GameUI;
+  private readonly threats: ThreatDisplay;
   readonly camera: ThirdPersonCamera;
   readonly mission: Mission;
   private world?: MapWorld;
@@ -70,6 +73,10 @@ export class Game {
     this.graphics = new GameRenderer(canvas);
     this.input = new GameInput(canvas); this.ui = new GameUI(uiRoot);
     this.camera = new ThirdPersonCamera(this.graphics.camera); this.mission = new Mission(this.map.waves);
+    this.threats = new ThreatDisplay(uiRoot.querySelector<HTMLElement>('#hud')!);
+    this.camera.wide = this.preferences.wideCamera;
+    this.camera.shakeEnabled = this.preferences.shake;
+    this.ui.setWideCamera(this.camera.wide);
     this.graphics.scene.add(this.effects.root, this.projectiles.root);
     this.graphics.setQuality(this.preferences.quality); this.audio.muted = this.preferences.muted;
     this.input.onUnlock = () => { if (this.mode === 'playing') this.pause(); };
@@ -86,7 +93,13 @@ export class Game {
       this.ui.damaged((screen.x * 0.5 + 0.5) * 100, (-screen.y * 0.5 + 0.5) * 100, event.damage, event.targetId === 'player');
       this.audio.play('impact', event.targetId === 'player' ? 0.22 : 0.14);
     });
-    this.bus.on('defeated', () => this.audio.play('explosion', 0.33));
+    this.bus.on('defeated', ({ targetId }) => {
+      this.audio.play('explosion', 0.33);
+      if (targetId !== this.player?.id) {
+        this.ui.defeated();
+        this.audio.cue('defeat');
+      }
+    });
   }
   private setting(name: string, value: string | boolean): void {
     if (name === 'map' && ['menu', 'loading', 'error'].includes(this.mode) && isMapId(value)) {
@@ -106,7 +119,15 @@ export class Game {
     if (name === 'sortie-mode' && (value === 'standard' || value === 'unlimited')) {
       this.selectedSortieMode = value; this.ui.setSortieMode(value); return;
     }
-    if (name === 'quality') { this.preferences.quality = value === 'low' ? 'low' : 'medium'; this.graphics.setQuality(this.preferences.quality); }
+    if (name === 'wide-camera' && typeof value === 'boolean') {
+      this.preferences.wideCamera = this.camera.wide = value;
+      this.ui.setWideCamera(value);
+    }
+    if (name === 'shake' && typeof value === 'boolean') {
+      this.preferences.shake = this.camera.shakeEnabled = value;
+      this.camera.clearImpact();
+    }
+    if (name === 'quality') { this.preferences.quality = parseQuality(value); this.graphics.setQuality(this.preferences.quality); }
     if (name === 'muted') { this.preferences.muted = Boolean(value); this.audio.muted = Boolean(value); }
     writeStorage('sd-city-settings', JSON.stringify(this.preferences));
   }
@@ -140,9 +161,15 @@ export class Game {
     }
   }
   private show(screen: Screen, data: Parameters<GameUI['show']>[1] = {}): void {
+    this.graphics.needsRedraw = true;
+    if (screen === 'playing') {
+      this.hudTime = 0.08;
+      this.lastFrame = this.frames = this.fpsTime = 0;
+      this.graphics.resetSamples();
+    }
     this.mode = screen; this.ui.setBattleMode(this.selectedBattleMode); this.ui.setAiMode(this.selectedAiMode);
     this.ui.setMap(screen === 'loading' || screen === 'error' ? this.loadingMap ?? this.map : this.map);
-    this.ui.show(screen, data); this.ui.syncSettings(this.preferences.quality, this.preferences.muted);
+    this.ui.show(screen, data); this.ui.syncSettings(this.preferences.quality, this.preferences.muted, this.preferences.shake);
   }
   private async action(action: string): Promise<void> {
     if (action === 'start' || action === 'restart') return this.start();
@@ -176,7 +203,7 @@ export class Game {
     this.enemies.forEach(actor => actor.dispose()); this.enemies = [];
     this.exhibit.forEach(actor => actor.dispose()); this.exhibit = [];
     this.player?.dispose(); this.player = undefined;
-    this.projectiles.clear(); this.effects.clear(); this.ui.clear();
+    this.projectiles.clear(); this.effects.clear(); this.ui.clear(); this.threats?.clear();
   }
   private showMenu(): void {
     this.clearActors(); this.ended = false; this.accumulator = 0; this.galleryWeapon = false; this.galleryRotation = 0; this.selectedPreview = this.selectedPlayer;
@@ -204,6 +231,7 @@ export class Game {
   private updateExhibit(dt: number): void {
     this.layoutExhibit();
     this.exhibit.forEach(actor => {
+      if (!actor.rig.root.visible) return;
       actor.yaw += this.galleryRotation;
       if (this.mode === 'gallery' && actor.definition.id === this.selectedPreview) actor.yaw += Math.sin(this.simulationTime * 0.4) * 0.05;
       actor.updateVisual(this.simulationTime, false);
@@ -294,7 +322,11 @@ export class Game {
       : safeFirstPersonOrigin(player.position.clone().add(new Vector3(0, player.definition.height * .55, 0)),
         player.rig.muzzle.getWorldPosition(new Vector3()), target, this.world!.colliders, bodies);
     this.projectiles.fire(player, origin, target.sub(origin).normalize(), weapon);
-    player.recoil = weapon.blastRadius ? 1 : 0;
+    player.kickWeapon();
+    if (weapon.blastRadius) this.camera.impact(0.8);
+    if (player.slot === 'alternate-ranged') {
+      this.effects.ejectCasing(firstPerson ? firstPerson.muzzle : player.rig.muzzle, firstPerson ? this.graphics.camera : undefined);
+    }
     this.effects.burst(origin, weapon.color, 4, 0.15);
     if (firstPerson) firstPerson.shot();
     this.bus.emit('shot', { ownerId: player.id, weapon: weapon.id });
@@ -316,15 +348,19 @@ export class Game {
     this.projectiles.fire(enemy, origin, target.sub(origin).normalize(), weapon);
     this.effects.burst(origin, weapon.color, weapon.blastRadius ? 12 : 2, weapon.blastRadius ? 0.4 : 0.09); this.bus.emit('shot', { ownerId: enemy.id, weapon: weapon.id });
   }
-  private damage(actor: Actor, amount: number, position: Vector3): void {
+  private damage(actor: Actor, amount: number, position: Vector3, from?: Point3): void {
     if (actor.dead || this.mode !== 'playing') return;
+    if (actor === this.player) {
+      if (from) this.threats?.damage(from, actor.position);
+      if (amount >= 30) this.camera.impact(amount / 80);
+    }
     actor.health = Math.max(0, actor.health - amount); actor.hurt = 1;
     this.bus.emit('damaged', { targetId: actor.id, damage: amount, x: position.x, y: position.y, z: position.z });
     if (actor.health > 0) return;
     actor.dead = true; actor.rig.root.visible = false;
     this.remoteWeapons?.detachOwner(actor.id);
     const explosion = actor.position.clone().add(new Vector3(0, 2.8, 0));
-    this.effects.burst(explosion, 0xffb771, 40, 1.25); this.effects.burst(explosion, 0x566470, 16, 0.35, true);
+    this.effects.defeat(explosion, actor.definition.id === 'char-zaku');
     this.bus.emit('defeated', { targetId: actor.id, elite: actor.definition.id === 'char-zaku' });
     // Count every kill in this step before resolving player defeat, regardless of projectile order.
     if (actor.team === 'enemy') this.mission.enemyDefeated();
@@ -338,7 +374,8 @@ export class Game {
       if (meleeCanHit({ x: attacker.position.x, y: attacker.position.y, z: attacker.position.z, yaw: attacker.yaw, pitch: attacker.aimPitch, height: attacker.definition.height },
         { x: target.position.x, y: target.position.y, z: target.position.z, height: target.definition.height }, weapon.range, this.world!.colliders) && attacker.swing.hit(target.id)) {
         const position = target.position.clone().add(new Vector3(0, 3, 0));
-        this.effects.burst(position, weapon.color, 16, 0.6); this.damage(target, weapon.damage, position);
+        attacker.meleeImpact();
+        this.effects.burst(position, weapon.color, 16, 0.6); this.damage(target, weapon.damage, position, attacker.position);
       }
     }
     for (const target of this.remoteWeapons?.targets() ?? []) {
@@ -346,6 +383,7 @@ export class Game {
       const body = target.hitBody();
       if (meleeCanHit({ x: attacker.position.x, y: attacker.position.y, z: attacker.position.z, yaw: attacker.yaw,
         pitch: attacker.aimPitch, height: attacker.definition.height }, body, weapon.range, this.world!.colliders) && attacker.swing.hit(target.id)) {
+        attacker.meleeImpact();
         this.remoteWeapons!.applyDamage(target.id, weapon.damage);
       }
     }
@@ -384,6 +422,9 @@ export class Game {
       lift: Number(this.input.keys.has('Space')) - Number(this.input.keys.has('ControlLeft') || this.input.keys.has('ControlRight')),
       boost: this.input.keys.has('ShiftLeft') || this.input.keys.has('ShiftRight'), jump: this.input.takeKey('Space'),
       unlimitedEnergy: this.selectedSortieMode === 'unlimited' }, dt, walls, this.map.bounds);
+    const dust = player.motionFeedback();
+    if (dust > 0) this.effects.groundDust(player.position, dust);
+    if (dust > 0.65) this.camera.impact(dust * 0.65);
     player.yaw = this.camera.yaw; player.aimPitch = this.camera.pitch;
     const aiContext = this.selectedAiMode === 'enhanced' ? { mode: this.selectedAiMode, projectiles: this.projectiles.snapshot() } : undefined;
     const enemyActions: { enemy: Actor; fire: boolean; slash: boolean }[] = [];
@@ -419,14 +460,14 @@ export class Game {
       if (slash) this.bus.emit('shot', { ownerId: enemy.id, weapon: enemy.definition.meleeWeapon });
       this.melee(enemy, [player]);
     }
-    this.projectiles.update(dt, alive, walls, (position, amount, target, blastRadius) => {
+    this.projectiles.update(dt, alive, walls, (position, amount, target, blastRadius, from) => {
       if (blastRadius) {
         this.effects.explosion(position, blastRadius);
         this.audio.play('explosion', 0.28, 0.8);
         return;
       }
       this.effects.burst(position, target ? 0xffd38c : 0xbcc9c5, target ? 10 : 6, 0.45);
-      if (target) this.damage(target, amount, position);
+      if (target) this.damage(target, amount, position, from);
     }, this.remoteWeapons?.targets(), (position, amount, target) => {
       this.remoteWeapons?.applyDamage(target.id, amount);
     }, position => this.effects.burst(position, 0x9d9291, 1, 0.04, true));
@@ -454,26 +495,27 @@ export class Game {
     const melee = player.slot === 'melee';
     const weaponId = melee ? player.definition.meleeWeapon : player.slot === 'alternate-ranged' ? player.definition.alternateRangedWeapon! : player.definition.rangedWeapon;
     const rangedState = melee ? undefined : player.activeRangedState;
-    this.ui.update({ health: player.health, maxHealth: player.definition.maxHealth, energy: player.energy, heat: rangedState?.heat ?? 0,
-      overheated: rangedState?.overheated ?? false, weapon: WEAPON_DEFINITIONS[weaponId].name, slot: player.slot,
-      hasAlternateRanged: Boolean(player.definition.alternateRangedWeapon), ammo: rangedState?.ammo ?? undefined, magazine: rangedState?.magazine,
-      melee, viewMode: this.camera.viewMode, battleMode: this.selectedBattleMode, wave: this.mission.waveIndex + 1, waveCount: this.mission.waveCount,
-      totalEnemies: this.mission.totalEnemies, remaining: this.mission.remaining, kills: this.mission.kills,
-      elapsed: this.mission.elapsed, intermission: this.mission.intermission, fps: this.fps, reloading: melee ? player.swing.running : Boolean(rangedState?.reloading),
-      flightState: player.flightState, altitude: player.altitude, flightDenied: player.flightNotice > 0, sortieMode: this.selectedSortieMode,
-      remoteUnits: this.remoteWeapons?.snapshot(player.id),
-      rocketWarning: this.enemies.some(enemy => enemy.aiAimTime > 0),
-      remoteTargetNames: Object.fromEntries(this.enemies.filter(enemy => !enemy.dead).map(enemy => [enemy.id, enemy.definition.name])) });
+    const remoteUnits = this.remoteWeapons?.snapshot(player.id);
+    const threats: Threat[] = this.projectiles.trackingPositions(player.id)
+      .map(position => ({ position, charge: 1, tracking: true }));
+    this.graphics.camera.updateMatrixWorld();
     const markers: EnemyMarker[] = [];
     for (const enemy of this.enemies) {
-      if (enemy.position.distanceTo(player.position) > 105) continue;
+      const duration = WEAPON_DEFINITIONS[enemy.definition.rangedWeapon].aimTime;
+      const charging = duration && enemy.aiAimTime > 0
+        ? { position: enemy.position, charge: Math.min(1, enemy.aiAimTime / duration), tracking: false, visible: false }
+        : undefined;
+      if (charging) threats.push(charging);
+      const distance = enemy.position.distanceTo(player.position);
+      if (distance > 105) continue;
       const position = enemy.position.clone().add(new Vector3(0, enemy.definition.height + 0.8, 0)).project(this.graphics.camera);
       if (position.z < -1 || position.z > 1 || Math.abs(position.x) > 1 || Math.abs(position.y) > 1) continue;
       if (firstSegmentHit(this.graphics.camera.position, enemy.position.clone().add(new Vector3(0, 4, 0)), this.world!.colliders, [])) continue;
-      markers.push({ id: enemy.id, x: (position.x * 0.5 + 0.5) * 100, y: (-position.y * 0.5 + 0.5) * 100,
+      if (charging) charging.visible = Math.abs(position.x) < 0.9 && position.y < 0.9;
+      markers.push({ id: enemy.id, distance, aimRemaining: charging && duration ? Math.max(0, duration - enemy.aiAimTime) : undefined, x: (position.x * 0.5 + 0.5) * 100, y: (-position.y * 0.5 + 0.5) * 100,
         health: enemy.health / enemy.definition.maxHealth, name: enemy.definition.id === 'char-zaku' ? 'CHAR / 夏亚专用' : enemy.definition.id === 'dom' ? 'DOM / 大魔' : 'ZAKU II', elite: enemy.definition.id === 'char-zaku', charging: enemy.aiAimTime > 0 });
     }
-    for (const unit of this.remoteWeapons?.snapshot(player.id) ?? []) {
+    for (const unit of remoteUnits ?? []) {
       if (!isRemoteAirborne(unit) || (this.remoteHurtUntil?.get(unit.id) ?? 0) < this.simulationTime) continue;
       const point = new Vector3(unit.position.x, unit.position.y + .7, unit.position.z);
       if (firstSegmentHit(this.graphics.camera.position, point, this.world!.colliders, [])) continue;
@@ -482,22 +524,43 @@ export class Game {
       markers.push({ id: unit.id, x: (point.x * .5 + .5) * 100, y: (-point.y * .5 + .5) * 100,
         health: unit.health / unit.maxHealth, name: `FIN ${String(unit.index + 1).padStart(2, '0')}`, elite: false, remote: true });
     }
-    this.ui.markers(markers); this.ui.drawRadar({ x: player.position.x, z: player.position.z, yaw: player.yaw }, this.enemies.map(e => ({ x: e.position.x, z: e.position.z, elite: e.definition.id === 'char-zaku' })));
+    if (this.threats.update(player.position, player.yaw, threats)) this.audio.cue('warning');
+    this.ui.update({ health: player.health, maxHealth: player.definition.maxHealth, energy: player.energy, heat: rangedState?.heat ?? 0,
+      overheated: rangedState?.overheated ?? false, weapon: WEAPON_DEFINITIONS[weaponId].name, slot: player.slot,
+      hasAlternateRanged: Boolean(player.definition.alternateRangedWeapon), ammo: rangedState?.ammo ?? undefined, magazine: rangedState?.magazine,
+      melee, viewMode: this.camera.viewMode, battleMode: this.selectedBattleMode, wave: this.mission.waveIndex + 1, waveCount: this.mission.waveCount,
+      totalEnemies: this.mission.totalEnemies, remaining: this.mission.remaining, kills: this.mission.kills,
+      elapsed: this.mission.elapsed, intermission: this.mission.intermission, fps: this.fps, reloading: melee ? player.swing.running : Boolean(rangedState?.reloading),
+      flightState: player.flightState, altitude: player.altitude, flightDenied: player.flightNotice > 0, sortieMode: this.selectedSortieMode,
+      remoteUnits,
+      rocketWarning: threats.length > 0,
+      remoteTargetNames: remoteUnits && Object.fromEntries(this.enemies.map(enemy => [enemy.id, enemy.definition.name])) });
+    this.ui.markers(markers);
+    this.ui.drawRadar({ x: player.position.x, z: player.position.z, yaw: player.yaw },
+      this.enemies.map(e => ({ x: e.position.x, z: e.position.z, dy: e.position.y - player.position.y, elite: e.definition.id === 'char-zaku' })));
   }
   private frame = (now: number): void => {
     if (this.disposed) return;
     const elapsed = this.lastFrame ? (now - this.lastFrame) / 1000 : 1 / 60;
     const dt = Math.min(0.1, elapsed); this.lastFrame = now;
+    if (this.mode === 'paused' && !this.graphics.needsRedraw) {
+      this.frameHandle = requestAnimationFrame(this.frame);
+      return;
+    }
     if (!document.hidden && (this.mode === 'menu' || this.mode === 'gallery' || this.mode === 'playing')) this.world?.update?.(dt);
     this.frames++; this.fpsTime += elapsed;
     if (this.fpsTime >= 0.8) { this.fps = Math.round(this.frames / this.fpsTime); this.frames = 0; this.fpsTime = 0; }
     if (this.mode === 'playing') {
+      this.graphics.sampleFrame(elapsed);
       this.camera.yaw -= this.input.mouseX * 0.0021; this.camera.pitch = Math.max(-1.25, Math.min(1.25, this.camera.pitch + this.input.mouseY * 0.0017));
       this.input.mouseX = this.input.mouseY = 0;
       this.accumulator += dt;
       while (this.accumulator >= 1 / 60 && this.mode === 'playing') { this.simulation(1 / 60); this.accumulator -= 1 / 60; }
-      this.hudTime += dt; if (this.hudTime >= 0.08) { this.hudTime = 0; this.updateHud(); }
-      if (this.player) this.graphics.followSun(this.player.position);
+      this.hudTime += dt; if (this.mode === 'playing' && this.hudTime >= 0.08) { this.hudTime = 0; this.updateHud(); }
+      if (this.player) {
+        this.threats.animate(dt, this.camera.yaw);
+        this.graphics.followSun(this.player.position);
+      }
     } else if (this.mode === 'menu' || this.mode === 'gallery') {
       this.simulationTime += dt; this.updateExhibit(dt);
     } else if (this.mode === 'victory' || this.mode === 'defeat') this.effects.update(dt);
@@ -507,17 +570,28 @@ export class Game {
   private render(): void {
     const firstPerson = this.camera.viewMode === 'first-person';
     const overlay = firstPerson && (this.mode === 'playing' || this.mode === 'paused') ? this.firstPersonWeapon : undefined;
-    this.graphics.render(overlay, firstPerson ? this.player?.rig.root : undefined);
+    const body = firstPerson ? this.player?.rig.root : undefined;
+    const roll = this.mode === 'playing' ? this.camera.roll : 0;
+    if (!roll) { this.graphics.render(overlay, body); return; }
+    const view = this.graphics.camera;
+    const original = view.quaternion.clone();
+    try {
+      view.rotateZ(roll);
+      this.graphics.render(overlay, body);
+    } finally {
+      view.quaternion.copy(original);
+      view.updateMatrixWorld();
+    }
   }
   // Read-only diagnostics are opt-in for maintainers; controls always use real input.
   inspect() {
     return { screen: this.mode, map: { id: this.map.id, name: this.map.name, bounds: this.map.bounds, colliders: this.world?.colliders.length ?? 0 }, viewMode: this.camera.viewMode, battleMode: this.selectedBattleMode, aiMode: this.selectedAiMode, locked: this.input.locked, quality: this.graphics.quality, fps: this.fps, audio: this.audio.state,
-      renderer: { calls: this.graphics.renderer.info.render.calls, triangles: this.graphics.renderer.info.render.triangles, geometries: this.graphics.renderer.info.memory.geometries, textures: this.graphics.renderer.info.memory.textures },
+      renderer: { pixelRatio: this.graphics.renderer.getPixelRatio(), shadowSize: this.graphics.sun.castShadow ? this.graphics.sun.shadow.mapSize.x : 0, calls: this.graphics.renderer.info.render.calls, triangles: this.graphics.renderer.info.render.triangles, geometries: this.graphics.renderer.info.memory.geometries, textures: this.graphics.renderer.info.memory.textures },
       mission: { status: this.mission.status, wave: this.mission.waveIndex + 1, remaining: this.mission.remaining, kills: this.mission.kills, elapsed: this.mission.elapsed },
       player: this.player ? { type: this.player.definition.id, x: this.player.position.x, y: this.player.position.y, z: this.player.position.z, health: this.player.health, energy: this.player.energy, slot: this.player.slot, yaw: this.player.yaw, heat: this.player.rifle.heat,
         flightState: this.player.flightState, velocity: this.player.velocity.toArray(), altitude: this.player.altitude } : null,
       remoteUnits: this.remoteWeapons?.snapshot() ?? [], activeProjectiles: this.projectiles.activeCount,
-      camera: { x: this.graphics.camera.position.x, y: this.graphics.camera.position.y, z: this.graphics.camera.position.z, yaw: this.camera.yaw, pitch: this.camera.pitch },
+      camera: { wide: this.camera.wide, x: this.graphics.camera.position.x, y: this.graphics.camera.position.y, z: this.graphics.camera.position.z, yaw: this.camera.yaw, pitch: this.camera.pitch },
       enemies: this.enemies.map(e => { const s = e.position.clone().add(new Vector3(0, 3.5, 0)).project(this.graphics.camera); return { id: e.id, type: e.definition.id, x: e.position.x, y: e.position.y, z: e.position.z, energy: e.energy, flightState: e.flightState, health: e.health, screenX: (s.x * 0.5 + 0.5) * innerWidth, screenY: (-s.y * 0.5 + 0.5) * innerHeight, visible: s.z >= -1 && s.z <= 1 }; }) };
   }
   dispose(): void {
@@ -532,9 +606,9 @@ function bestScoreKey(aiMode: AIMode, battleMode: BattleMode = 'campaign'): stri
   if (battleMode === 'campaign') return aiBestKey(aiMode);
   return `sd-city-duel-best${aiMode === 'enhanced' ? '-enhanced' : ''}`;
 }
-function readPreferences(): { quality: 'low' | 'medium'; muted: boolean } {
+function readPreferences(): { quality: Quality; muted: boolean; wideCamera: boolean; shake: boolean } {
   try {
     const value = JSON.parse(readStorage('sd-city-settings') ?? '{}');
-    return { quality: value.quality === 'low' ? 'low' : 'medium', muted: value.muted === true };
-  } catch { return { quality: 'medium', muted: false }; }
+    return { quality: parseQuality(value.quality), muted: value.muted === true, wideCamera: value.wideCamera !== false, shake: value.shake === true };
+  } catch { return { quality: 'medium', muted: false, wideCamera: true, shake: false }; }
 }
